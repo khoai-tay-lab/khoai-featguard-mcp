@@ -108,6 +108,7 @@
         "The store is bound to an existing directory and keeps graph.json at .featguard/graph.json; when absent it initializes an empty version-1 graph and starter Use Case and Class diagrams.",
         "Graph updates execute under both a process mutex and an advisory graph.lock file; a rejected change or failed validation leaves the previous graph intact.",
         "Graph and UML replacements write a temporary file, sync it, atomically rename it, and sync the containing directory.",
+        "System UML loading creates only the current use-case.puml and class.puml starter files when absent; it does not read or create numbered system UML files.",
         "A PlantUML document has exactly one @startuml boundary as its first nonempty line and one @enduml boundary as its last nonempty line.",
         "Activity slugs normalize to 1-80 lowercase ASCII letters, digits, and hyphens; unsafe characters and path separators are rejected, and activities live at .featguard/activities/\u003cslug\u003e.puml.",
         "Loading UML creates a real activities directory and migrates non-placeholder legacy 02-activity.puml content to an available legacy-workflow slug."
@@ -152,7 +153,7 @@
       "invariants": [
         "An upserted feature path must resolve within the repository and name an existing regular file; path normalization blocks symlink escapes.",
         "ChangedPaths includes both sides of a rename and reads NUL-delimited porcelain status plus staged and unstaged name-status diffs, including untracked files.",
-        "Feature Guard graph, lock, system UML, legacy UML, and direct activity .puml paths are excluded from Git drift comparison.",
+        "Feature Guard graph, lock, current system UML, and direct activity .puml paths are excluded from Git drift comparison; the legacy root activity path is included.",
         "Every changed path that still exists must belong to at least one feature updated in the current session.",
         "For a deleted or renamed-away path, every former owner must be updated and the old path must be absent from the current graph."
       ]

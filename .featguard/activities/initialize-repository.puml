@@ -5,7 +5,6 @@ start
 :Resolve root to an existing directory;
 :Acquire process mutex and graph.lock;
 :Create .featguard directory if needed;
-:Rename legacy numbered Use Case and Class diagrams when new filenames are absent;
 :Create starter Use Case and Class diagrams if absent;
 :Ensure activities is a real directory;
 if (Legacy activity file exists?) then (yes)

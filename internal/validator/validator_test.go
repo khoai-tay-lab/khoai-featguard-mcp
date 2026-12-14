@@ -38,7 +38,7 @@ func TestPathChecker(t *testing.T) {
 
 func TestGitValidatorChangedPaths(t *testing.T) {
 	root := newGitRepo(t)
-	for _, name := range []string{"staged.go", "unstaged.go", "old name.go", "deleted.go", ".featguard/graph.json", ".featguard/use-case.puml", ".featguard/class.puml", ".featguard/01-use-case.puml", ".featguard/activities/query-rag.puml"} {
+	for _, name := range []string{"staged.go", "unstaged.go", "old name.go", "deleted.go", ".featguard/graph.json", ".featguard/use-case.puml", ".featguard/class.puml", ".featguard/activities/query-rag.puml"} {
 		writeFile(t, root, name, "initial\n")
 	}
 	runGit(t, root, "add", ".")
@@ -55,9 +55,7 @@ func TestGitValidatorChangedPaths(t *testing.T) {
 	writeFile(t, root, ".featguard/graph.lock", "lock\n")
 	writeFile(t, root, ".featguard/use-case.puml", "@startuml\n@enduml\n")
 	writeFile(t, root, ".featguard/class.puml", "@startuml\n@enduml\n")
-	writeFile(t, root, ".featguard/01-use-case.puml", "@startuml\n@enduml\n")
 	writeFile(t, root, ".featguard/02-activity.puml", "@startuml\n@enduml\n")
-	writeFile(t, root, ".featguard/03-class.puml", "@startuml\n@enduml\n")
 	writeFile(t, root, ".featguard/activities/query-rag.puml", "@startuml\nstart\nstop\n@enduml\n")
 	writeFile(t, root, ".featguard/activities/generate-response.puml", "@startuml\nstart\nstop\n@enduml\n")
 	validator, err := NewGitValidator(root)
@@ -68,7 +66,7 @@ func TestGitValidatorChangedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"deleted.go", "new name.go", "old name.go", "staged.go", "unstaged.go", "untracked\nfile.go"}
+	want := []string{".featguard/02-activity.puml", "deleted.go", "new name.go", "old name.go", "staged.go", "unstaged.go", "untracked\nfile.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ChangedPaths = %#v, want %#v", got, want)
 	}
