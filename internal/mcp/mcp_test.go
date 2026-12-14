@@ -136,7 +136,7 @@ func TestUMLToolWorkflow(t *testing.T) {
 	}
 	var updated UpsertUMLResult
 	decodeResult(t, upsert, &updated)
-	if len(updated.UpdatedFiles) != 2 {
+	if len(updated.UpdatedFiles) != 2 || updated.UpdatedFiles[0] != ".featguard/activities/ship-feature.puml" || updated.UpdatedFiles[1] != ".featguard/use-case.puml" {
 		t.Fatalf("updated files = %v", updated.UpdatedFiles)
 	}
 	inspect = callTool(t, ctx, client, "inspect_context", map[string]any{})

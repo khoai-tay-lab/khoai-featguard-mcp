@@ -160,6 +160,7 @@ func isGraphMetadata(path string) bool {
 	}
 	switch path {
 	case ".featguard/graph.json", ".featguard/graph.lock",
+		".featguard/use-case.puml", ".featguard/class.puml",
 		".featguard/01-use-case.puml", ".featguard/02-activity.puml", ".featguard/03-class.puml":
 		return true
 	default:

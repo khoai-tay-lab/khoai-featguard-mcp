@@ -129,5 +129,7 @@ note right of Store
   Process mutex and advisory file lock guard
   graph and UML transactions. Replacements use
   temporary files, sync, and atomic rename.
+  Loading migrates legacy numbered system UML
+  filenames when the new filenames are absent.
 end note
 @enduml

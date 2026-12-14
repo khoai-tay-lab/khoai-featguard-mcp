@@ -28,6 +28,7 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 		"vis-network.min.js", "Feature Graph", "Use Case Diagram", "Activity Diagram", "Class Diagram",
 		"/api/uml", "kroki.io/plantuml/svg/", "www.plantuml.com/plantuml/svg/",
 		"CompressionStream", "View source", "Copy source", "activity-select", "activity-prev", "activity-next", "3000", "Strict invariants", "feature.dependsOn",
+		".featguard/use-case.puml", ".featguard/class.puml", "gravitationalConstant: -9500", "springLength: 230", "avoidOverlap: 1",
 	} {
 		if !strings.Contains(page.Body.String(), expected) {
 			t.Errorf("embedded page is missing %q", expected)

@@ -234,10 +234,10 @@ func (h *ToolHandlers) UpsertUML(ctx context.Context, req UpsertUMLRequest) (Ups
 	}
 	updated := make([]string, 0, 2+len(req.Activities)+len(req.DeleteActivities))
 	if req.UseCasePUML != nil {
-		updated = append(updated, ".featguard/01-use-case.puml")
+		updated = append(updated, ".featguard/use-case.puml")
 	}
 	if req.ClassPUML != nil {
-		updated = append(updated, ".featguard/03-class.puml")
+		updated = append(updated, ".featguard/class.puml")
 	}
 	for slug := range req.Activities {
 		normalized, _ := graph.NormalizeActivitySlug(slug)

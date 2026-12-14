@@ -13,8 +13,10 @@ import (
 const placeholderMarker = "FEATGUARD_PLACEHOLDER"
 
 const (
-	useCaseFile        = "01-use-case.puml"
-	classFile          = "03-class.puml"
+	useCaseFile        = "use-case.puml"
+	classFile          = "class.puml"
+	legacyUseCaseFile  = "01-use-case.puml"
+	legacyClassFile    = "03-class.puml"
 	legacyActivityFile = "02-activity.puml"
 	activitiesDirName  = "activities"
 )
@@ -211,10 +213,10 @@ func (s *Store) loadUMLLocked(ctx context.Context) (UMLDiagrams, error) {
 	base := filepath.Dir(s.path)
 	var diagrams UMLDiagrams
 	var err error
-	if diagrams.UseCase, err = loadStarterUML(filepath.Join(base, useCaseFile), useCaseStarter); err != nil {
+	if diagrams.UseCase, err = loadSystemUML(base, useCaseFile, legacyUseCaseFile, useCaseStarter); err != nil {
 		return UMLDiagrams{}, err
 	}
-	if diagrams.Class, err = loadStarterUML(filepath.Join(base, classFile), classStarter); err != nil {
+	if diagrams.Class, err = loadSystemUML(base, classFile, legacyClassFile, classStarter); err != nil {
 		return UMLDiagrams{}, err
 	}
 	activityDir := filepath.Join(base, activitiesDirName)
@@ -265,6 +267,40 @@ func loadStarterUML(path, starter string) (string, error) {
 		return "", fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
 	return string(data), nil
+}
+
+// loadSystemUML migrates a legacy system diagram before creating a starter.
+// It runs under the Store's process mutex and advisory file lock.
+func loadSystemUML(base, name, legacyName, starter string) (string, error) {
+	currentPath := filepath.Join(base, name)
+	if data, err := os.ReadFile(currentPath); err == nil {
+		return string(data), nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read %s: %w", name, err)
+	}
+
+	legacyPath := filepath.Join(base, legacyName)
+	info, err := os.Lstat(legacyPath)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("legacy %s must be a regular file", legacyName)
+		}
+		if err := os.Rename(legacyPath, currentPath); err != nil {
+			return "", fmt.Errorf("migrate %s to %s: %w", legacyName, name, err)
+		}
+		if err := syncUMLDirectory(base); err != nil {
+			return "", fmt.Errorf("sync migrated %s: %w", name, err)
+		}
+		data, err := os.ReadFile(currentPath)
+		if err != nil {
+			return "", fmt.Errorf("read migrated %s: %w", name, err)
+		}
+		return string(data), nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("inspect legacy %s: %w", legacyName, err)
+	}
+	return loadStarterUML(currentPath, starter)
 }
 
 func ensureActivityDirectory(dir string) error {

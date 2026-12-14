@@ -102,7 +102,7 @@
     <section class="uml-view" id="uml-view" role="tabpanel" aria-label="PlantUML diagram" hidden>
       <div class="uml-toolbar">
         <h2 id="uml-title">Use Case Diagram</h2>
-        <code id="uml-file">.featguard/01-use-case.puml</code>
+        <code id="uml-file">.featguard/use-case.puml</code>
         <div class="activity-controls" id="activity-controls" hidden>
           <label for="activity-select">Use case</label>
           <button id="activity-prev" type="button" aria-label="Previous activity diagram">Previous</button>
@@ -133,9 +133,9 @@
       const fitButton = byId("fit");
       const tabs = [...document.querySelectorAll("[data-view]")];
       const umlInfo = {
-        use_case: { title: "Use Case Diagram", file: ".featguard/01-use-case.puml" },
+        use_case: { title: "Use Case Diagram", file: ".featguard/use-case.puml" },
         activity: { title: "Activity Diagram", file: ".featguard/activities/" },
-        class: { title: "Class Diagram", file: ".featguard/03-class.puml" }
+        class: { title: "Class Diagram", file: ".featguard/class.puml" }
       };
       const panels = Object.fromEntries(Object.keys(umlInfo).map(key => {
         const element = byId(`uml-${key}`);
@@ -183,7 +183,18 @@
             nodes: { shape: "box", margin: 12, borderWidth: 1.5, color: { background: "#eef5ff", border: "#5390d4", highlight: { background: "#dcecff", border: "#1e64af" } }, font: { color: "#183a62", size: 15 }, widthConstraint: { maximum: 190 } },
             edges: { arrows: { to: { enabled: true, scaleFactor: .8 } }, color: { color: "#8194ad", highlight: "#2f6cb2" }, smooth: { type: "dynamic" } },
             interaction: { hover: true, navigationButtons: true, keyboard: true },
-            physics: { stabilization: { iterations: 150, fit: false } }
+            physics: {
+              solver: "barnesHut",
+              barnesHut: {
+                gravitationalConstant: -9500,
+                centralGravity: 0.15,
+                springLength: 230,
+                springConstant: 0.03,
+                damping: 0.25,
+                avoidOverlap: 1
+              },
+              stabilization: { iterations: 150, fit: false }
+            }
           });
           network.on("click", event => {
             if (event.nodes.length) {

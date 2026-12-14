@@ -64,6 +64,63 @@ func TestUMLInitializesAndMigratesLegacyActivity(t *testing.T) {
 	}
 }
 
+func TestUMLMigratesLegacySystemDiagramsWithoutOverwritingCurrentFiles(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, ".featguard")
+	if err := os.Mkdir(base, 0755); err != nil {
+		t.Fatal(err)
+	}
+	legacyUseCase := "@startuml\nactor Developer\nusecase \"Existing behavior\"\n@enduml\n"
+	legacyClass := "@startuml\nclass ExistingService\n@enduml\n"
+	for _, item := range []struct{ name, source string }{
+		{legacyUseCaseFile, legacyUseCase}, {legacyClassFile, legacyClass},
+	} {
+		if err := os.WriteFile(filepath.Join(base, item.name), []byte(item.source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := mustStore(t, root)
+	if _, err := store.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	diagrams, err := store.LoadUML(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diagrams.UseCase != legacyUseCase || diagrams.Class != legacyClass {
+		t.Fatalf("migration changed diagram content: %#v", diagrams)
+	}
+	for _, item := range []struct{ current, legacy, source string }{
+		{useCaseFile, legacyUseCaseFile, legacyUseCase},
+		{classFile, legacyClassFile, legacyClass},
+	} {
+		data, err := os.ReadFile(filepath.Join(base, item.current))
+		if err != nil || string(data) != item.source {
+			t.Errorf("migrated %s content = %q, %v", item.current, data, err)
+		}
+		if _, err := os.Stat(filepath.Join(base, item.legacy)); !os.IsNotExist(err) {
+			t.Errorf("legacy %s still exists: %v", item.legacy, err)
+		}
+	}
+
+	// If both filenames exist, retain both and use the current one.
+	if err := os.WriteFile(filepath.Join(base, legacyUseCaseFile), []byte(legacyUseCase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	currentUseCase := "@startuml\nactor Maintainer\n@enduml\n"
+	if err := os.WriteFile(filepath.Join(base, useCaseFile), []byte(currentUseCase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	diagrams, err = store.LoadUML(context.Background())
+	if err != nil || diagrams.UseCase != currentUseCase {
+		t.Fatalf("current diagram was overwritten by legacy content: %#v, %v", diagrams, err)
+	}
+	legacyData, err := os.ReadFile(filepath.Join(base, legacyUseCaseFile))
+	if err != nil || string(legacyData) != legacyUseCase {
+		t.Fatalf("legacy diagram was removed or modified: %q, %v", legacyData, err)
+	}
+}
+
 func TestUMLUpdateValidationAtomicFilesAndDeletion(t *testing.T) {
 	root := t.TempDir()
 	store := mustStore(t, root)
