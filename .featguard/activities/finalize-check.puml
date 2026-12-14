@@ -1,0 +1,28 @@
+@startuml
+title Finalize Coding Session
+start
+:Require inspection baseline and at least one updated feature;
+:Load current graph;
+:Read Git porcelain status and staged and unstaged diffs;
+:Include untracked paths and both sides of renames;
+:Exclude Feature Guard metadata paths;
+repeat
+  :Normalize each changed path;
+  if (Path exists?) then (yes)
+    :Require an owner updated in this session;
+  else (no)
+    :Require every baseline owner updated;
+    :Require stale path absent from current graph;
+  endif
+repeat while (More changed paths?) is (yes)
+if (Any graph drift?) then (yes)
+  :Return actionable path and owner errors;
+  stop
+endif
+if (UML synchronized after last feature upsert?) then (no)
+  :Return UML synchronization error;
+  stop
+endif
+:Return synced result;
+stop
+@enduml

@@ -1,0 +1,29 @@
+@startuml
+title Build, Install, and Run
+start
+:Use Go 1.25 or newer and Git;
+if (Build or test requested?) then (yes)
+  if (Test requested?) then (yes)
+    :Run go test -race ./...;
+  else (no)
+    :Build bin/khoai-featguard;
+  endif
+endif
+if (Install requested?) then (yes)
+  :Build binary and copy to configured install directory;
+endif
+:Parse --repo-root, --ui, and --port;
+if (Unexpected positional arguments?) then (yes)
+  :Print error and exit status 2;
+  stop
+endif
+if (--ui set?) then (yes)
+  :Create dashboard server and run on loopback port;
+else (no)
+  :Create MCP server and serve stdio;
+endif
+if (Server returns error?) then (yes)
+  :Print prefixed error and exit status 1;
+endif
+stop
+@enduml

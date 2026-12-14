@@ -1,4 +1,159 @@
 {
   "version": 1,
-  "features": {}
+  "features": {
+    "application-build": {
+      "id": "application-build",
+      "name": "Application entry point and build configuration",
+      "description": "Selects MCP stdio or optional dashboard mode through CLI flags and declares the Go module, dependencies, build, test, installation, and ignore rules.",
+      "files": [
+        "cmd/khoai-featguard/main.go",
+        "Makefile",
+        "go.mod",
+        "go.sum",
+        ".gitignore"
+      ],
+      "dependsOn": [
+        "mcp-session-tools",
+        "dashboard"
+      ],
+      "invariants": [
+        "The CLI defaults --repo-root to the current directory, selects MCP stdio by default, and starts the dashboard only with --ui; --port defaults to 8765 and is used in UI mode.",
+        "Unexpected positional arguments exit with status 2; server errors are printed on stderr with the khoai-featguard prefix and exit with status 1.",
+        "The module requires Go 1.25.0 and directly depends on the MCP Go SDK and golang.org/x/sys.",
+        "make build writes bin/khoai-featguard, make test runs go test -race ./..., and make install copies the built binary to the configured installation directory.",
+        "The Git ignore rules exclude bin/ and .featguard/graph.lock while allowing graph.json and PlantUML diagrams to be tracked."
+      ]
+    },
+    "dashboard": {
+      "id": "dashboard",
+      "name": "Read-only feature graph dashboard",
+      "description": "Serves a loopback browser dashboard with live graph and UML JSON, interactive dependency inspection, selectable activities, and diagram rendering and source views.",
+      "files": [
+        "internal/ui/server.go",
+        "internal/ui/index.html",
+        "internal/ui/server_test.go"
+      ],
+      "dependsOn": [
+        "graph-model-query",
+        "graph-storage-uml"
+      ],
+      "invariants": [
+        "Dashboard HTTP routes are GET-only for /, /api/graph, and /api/uml; API responses are JSON with Cache-Control: no-store, and unsupported methods return 405.",
+        "The dashboard binds only to 127.0.0.1, accepts ports 1 through 65535, sets a five-second read-header timeout, and shuts down when its context is canceled.",
+        "The browser refreshes the active graph or UML view every 3000 milliseconds and exposes feature files, dependencies, and strict invariants.",
+        "The browser offers sorted activity selection and Previous/Next navigation; a missing activity disables its controls.",
+        "Diagram SVGs use Kroki first and the PlantUML server as fallback; raw PlantUML source remains viewable and copyable when rendering is unavailable."
+      ]
+    },
+    "developer-guidance": {
+      "id": "developer-guidance",
+      "name": "Developer workflow and design guidance",
+      "description": "Documents installation, MCP and dashboard setup, the inspect-upsert-UML-finalize workflow, and the checked-in architecture examples and agent instructions.",
+      "files": [
+        "README.md",
+        "templates/AGENTS.md",
+        "docs/design/01-use-case.puml",
+        "docs/design/02-activity.puml",
+        "docs/design/03-class.puml",
+        "LICENSE"
+      ],
+      "dependsOn": [
+        "application-build",
+        "mcp-session-tools",
+        "dashboard",
+        "path-git-validation",
+        "graph-storage-uml"
+      ],
+      "invariants": [
+        "The documented agent workflow calls inspect_context before editing, upsert_feature for every changed feature, upsert_uml after the last feature upsert, and finalize_check before completion.",
+        "The documented repository artifacts to commit are .featguard/graph.json, both system diagrams, and all per-use-case activity diagrams; .featguard/graph.lock is ignored.",
+        "The README describes the dashboard as optional and read-only, served on loopback, with UML source available offline even though SVG rendering uses external services.",
+        "The repository is distributed under the MIT License."
+      ]
+    },
+    "graph-model-query": {
+      "id": "graph-model-query",
+      "name": "Feature graph model and impact queries",
+      "description": "Defines versioned feature nodes, repository path normalization, dependency reference checks, and deterministic ownership and dependency traversal.",
+      "files": [
+        "internal/graph/model.go",
+        "internal/graph/query.go",
+        "internal/graph/graph_test.go"
+      ],
+      "dependsOn": null,
+      "invariants": [
+        "The persisted graph uses schema version 1; each nonempty feature map key must equal its node ID, and every dependsOn ID must resolve to an existing node; dependency cycles are allowed.",
+        "Feature files are normalized to clean repository-relative slash paths; empty, escaping, Windows-volume, UNC-style, and symlink-escaping paths are rejected.",
+        "Impact lookup returns direct owners of normalized input paths; invalid or escaping input paths match no feature.",
+        "Dependency and dependent queries visit at most maxHops edges in breadth-first order, exclude the start node, sort neighbors by ID, and avoid revisiting cycles; maxHops below zero is rejected.",
+        "DependencyClosure returns all reachable dependencies in depth-first order without repeating nodes."
+      ]
+    },
+    "graph-storage-uml": {
+      "id": "graph-storage-uml",
+      "name": "Graph and PlantUML persistence",
+      "description": "Initializes, validates, locks, and atomically persists the feature graph and living system and activity diagrams, including legacy activity migration.",
+      "files": [
+        "internal/graph/store.go",
+        "internal/graph/uml.go",
+        "internal/graph/lock_unix.go",
+        "internal/graph/lock_windows.go",
+        "internal/graph/uml_test.go"
+      ],
+      "dependsOn": [
+        "graph-model-query"
+      ],
+      "invariants": [
+        "The store is bound to an existing directory and keeps graph.json at .featguard/graph.json; when absent it initializes an empty version-1 graph and starter Use Case and Class diagrams.",
+        "Graph updates execute under both a process mutex and an advisory graph.lock file; a rejected change or failed validation leaves the previous graph intact.",
+        "Graph and UML replacements write a temporary file, sync it, atomically rename it, and sync the containing directory.",
+        "A PlantUML document has exactly one @startuml boundary as its first nonempty line and one @enduml boundary as its last nonempty line.",
+        "Activity slugs normalize to 1-80 lowercase ASCII letters, digits, and hyphens; unsafe characters and path separators are rejected, and activities live at .featguard/activities/\u003cslug\u003e.puml.",
+        "Loading UML creates a real activities directory and migrates non-placeholder legacy 02-activity.puml content to an available legacy-workflow slug."
+      ]
+    },
+    "mcp-session-tools": {
+      "id": "mcp-session-tools",
+      "name": "MCP session and feature tools",
+      "description": "Serves inspect_context, upsert_feature, upsert_uml, and finalize_check over MCP stdio while tracking a first-inspection baseline, updated feature IDs, and UML synchronization.",
+      "files": [
+        "internal/mcp/server.go",
+        "internal/mcp/handlers.go",
+        "internal/mcp/mcp_test.go"
+      ],
+      "dependsOn": [
+        "graph-model-query",
+        "graph-storage-uml",
+        "path-git-validation"
+      ],
+      "invariants": [
+        "The MCP server initializes the graph before serving stdio and registers exactly the inspect_context, upsert_feature, upsert_uml, and finalize_check tools.",
+        "The first inspect_context captures the session baseline; later inspections do not replace it, and max_hops accepts only 1 or 2 with 2 as the default.",
+        "inspect_context returns direct owners, bounded dependencies and dependents, strict invariants, both system diagrams, all activity slugs, and all activity contents when at most five exist; larger collections are selected by matching keywords.",
+        "upsert_feature requires nonempty ID, name, and description, rejects blank invariants and invalid or missing files, persists a complete node, records its ID, and resets UML synchronization.",
+        "upsert_uml requires prior inspection, validates and persists supplied diagrams, and marks the session UML-synchronized; a later feature upsert resets that marker.",
+        "finalize_check requires a baseline, at least one updated feature, Git reconciliation of changed paths, and UML synchronization after the last feature upsert."
+      ]
+    },
+    "path-git-validation": {
+      "id": "path-git-validation",
+      "name": "Feature path and Git change validation",
+      "description": "Checks that feature paths resolve to regular files within the repository and reconciles current staged, unstaged, renamed, deleted, and untracked Git paths against session graph updates.",
+      "files": [
+        "internal/validator/path_checker.go",
+        "internal/validator/git_diff.go",
+        "internal/validator/validator_test.go"
+      ],
+      "dependsOn": [
+        "graph-model-query"
+      ],
+      "invariants": [
+        "An upserted feature path must resolve within the repository and name an existing regular file; path normalization blocks symlink escapes.",
+        "ChangedPaths includes both sides of a rename and reads NUL-delimited porcelain status plus staged and unstaged name-status diffs, including untracked files.",
+        "Feature Guard graph, lock, system UML, legacy UML, and direct activity .puml paths are excluded from Git drift comparison.",
+        "Every changed path that still exists must belong to at least one feature updated in the current session.",
+        "For a deleted or renamed-away path, every former owner must be updated and the old path must be absent from the current graph."
+      ]
+    }
+  }
 }

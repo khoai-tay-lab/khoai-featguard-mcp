@@ -1,0 +1,20 @@
+@startuml
+title Synchronize Living PlantUML
+start
+:Receive system diagrams, activity updates, or deletions;
+if (Session was inspected?) then (no)
+  :Reject; inspect first;
+  stop
+endif
+:Require at least one requested change;
+:Validate each document has one start and end boundary;
+:Normalize safe activity slugs and reject update/delete conflicts;
+:Acquire store process and file locks;
+:Load current diagrams and verify deletions exist;
+:Atomically replace supplied system diagrams;
+:Atomically replace activities in slug order;
+:Delete requested obsolete activities;
+:Release locks;
+:Mark session UML synchronized;
+stop
+@enduml

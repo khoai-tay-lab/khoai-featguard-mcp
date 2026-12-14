@@ -108,6 +108,24 @@ cp /absolute/path/to/khoai-featguard-mcp/templates/AGENTS.md /absolute/path/to/k
 
 The rules require `upsert_uml` after the last `upsert_feature`; a session cannot pass `finalize_check` until that UML sync call succeeds.
 
+## Bootstrapping an Existing Repository
+```text
+Perform a complete architectural bootstrap of this repository using the `khoai-featguard` MCP tools. Do not modify any source code or documentation files—only populate and verify `.featguard/graph.json` and the PlantUML diagrams in `.featguard/`.
+
+Follow these exact steps:
+1. Call `inspect_context` first to initialize the session baseline.
+2. Read `README.md`, build/dependency manifests, configuration files, and scan the repository directory tree and core source files to understand the project's purpose, modules, architecture, and runtime workflows.
+3. Register all core features in English using `upsert_feature`:
+   - Group related source files into cohesive feature nodes and map every real tracked source/config file in the repository to its owning feature node (verify paths exist on disk).
+   - Define accurate `dependsOn` relationships across feature nodes.
+   - Extract strict, concrete `invariants` for each feature directly from the codebase and `README.md` (e.g., data formats, protocol contracts, concurrency/memory rules, state transitions, CLI/API boundaries).
+4. Generate and persist living PlantUML diagrams in English via `upsert_uml`:
+   - `use_case_puml`: System-wide Use Case diagram covering all external actors and end-to-end user/developer/system interactions described in `README.md` and the codebase.
+   - `class_puml`: System-wide Class/Struct/Module architecture diagram showing the core components, interfaces/traits, data models, and their relationships.
+   - `activities`: Create separate per-use-case Activity Diagrams inside `.featguard/activities/<use-case-slug>.puml` for each primary workflow/use case in the project.
+5. Call `finalize_check` to confirm `.featguard/graph.json` and all `.puml` diagrams pass validation cleanly.
+```
+
 ## MCP tools reference
 
 | Tool | Inputs | Behavior |

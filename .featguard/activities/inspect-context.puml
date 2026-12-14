@@ -1,0 +1,28 @@
+@startuml
+title Inspect Feature Context Before Editing
+start
+:Receive paths, feature IDs, keywords, and max_hops;
+:Use default depth 2 or require depth 1 or 2;
+:Load graph and living diagrams;
+if (First inspection in session?) then (yes)
+  :Clone graph as immutable session baseline;
+endif
+if (Graph is empty?) then (yes)
+  :Return bootstrap instruction and diagrams;
+else (no)
+  :Normalize requested paths and resolve direct owners;
+  :Add explicitly requested feature IDs;
+  if (No filters supplied?) then (yes)
+    :Select all features;
+  endif
+  :Traverse dependencies and dependents up to max_hops;
+  :Collect strict invariants and sorted feature nodes;
+  :Return system diagrams and all activity slugs;
+  if (At most five activities?) then (yes)
+    :Return all activity contents;
+  else (no)
+    :Select activities using keywords, paths, and feature names;
+  endif
+endif
+stop
+@enduml

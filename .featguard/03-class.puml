@@ -1,0 +1,133 @@
+@startuml
+title Feature Guard - Runtime Structure
+skinparam classAttributeIconSize 0
+hide empty members
+package "cmd/khoai-featguard" {
+  class "CLI main" as CLI {
+    +repo-root: path
+    +ui: bool
+    +port: int
+    +main()
+  }
+}
+package "internal/graph" {
+  class FeatureGraph {
+    +Version: int
+    +Features: map of FeatureNode
+    +FindFeature(id)
+    +ValidateReferences()
+  }
+  class FeatureNode {
+    +ID: string
+    +Name: string
+    +Description: string
+    +Files: string list
+    +DependsOn: string list
+    +Invariants: string list
+  }
+  class QueryEngine {
+    -graph: FeatureGraph
+    +ImpactedByPaths(paths)
+    +Dependencies(id, maxHops)
+    +Dependents(id, maxHops)
+    +DependencyClosure(id)
+  }
+  class Store {
+    -repoRoot: string
+    -path: string
+    -lockPath: string
+    -mu: Mutex
+    +Initialize(ctx)
+    +Load(ctx)
+    +Update(ctx, change)
+    +LoadUML(ctx)
+    +UpdateUML(ctx, update)
+  }
+  class UMLDiagrams {
+    +UseCase: string
+    +Class: string
+    +Activities: map of string
+  }
+  class UMLUpdate {
+    +UseCase: optional string
+    +Class: optional string
+    +Activities: map of string
+    +DeleteActivities: string list
+  }
+}
+package "internal/validator" {
+  class PathChecker {
+    -repoRoot: string
+    +ValidateFeatureFiles(files)
+  }
+  class GitValidator {
+    -repoRoot: string
+    +ChangedPaths(ctx)
+    +CheckUpdatedFeatures(ctx, baseline, current, updatedIDs)
+  }
+}
+package "internal/mcp" {
+  class "MCP Server" as MCPServer {
+    -sdkServer: SDK Server
+    -handlers: ToolHandlers
+    +InitializeGraph(ctx)
+    +RunStdio(ctx)
+  }
+  class ToolHandlers {
+    -store: Store
+    -pathChecker: PathChecker
+    -gitValidator: GitValidator
+    -baselineGraph: FeatureGraph
+    -updatedFeatureIDs: set
+    -umlSynced: bool
+    +InspectContext(ctx, request)
+    +UpsertFeature(ctx, request)
+    +UpsertUML(ctx, request)
+    +FinalizeCheck(ctx)
+  }
+  class InspectRequest
+  class InspectResult
+  class UpsertRequest
+  class UpsertUMLRequest
+  class FinalizeResult
+}
+package "internal/ui" {
+  class "Dashboard Server" as Dashboard {
+    -store: Store
+    +Handler()
+    +Run(ctx, port)
+  }
+  class "Embedded dashboard page" as Page {
+    +refreshGraph()
+    +refreshUML()
+    +renderUML()
+  }
+}
+FeatureGraph "1" *-- "0..*" FeatureNode : features by ID
+FeatureNode --> FeatureNode : dependsOn IDs
+QueryEngine --> FeatureGraph : traverses snapshot
+Store --> FeatureGraph : persists JSON
+Store --> UMLDiagrams : loads
+Store --> UMLUpdate : applies
+PathChecker --> FeatureGraph : normalizes paths
+GitValidator --> FeatureGraph : compares baseline and current
+MCPServer *-- ToolHandlers
+ToolHandlers --> Store
+ToolHandlers --> PathChecker
+ToolHandlers --> GitValidator
+ToolHandlers --> QueryEngine
+ToolHandlers ..> InspectRequest
+ToolHandlers ..> InspectResult
+ToolHandlers ..> UpsertRequest
+ToolHandlers ..> UpsertUMLRequest
+ToolHandlers ..> FinalizeResult
+Dashboard --> Store
+Dashboard *-- Page : serves
+CLI --> MCPServer : default mode
+CLI --> Dashboard : UI mode
+note right of Store
+  Process mutex and advisory file lock guard
+  graph and UML transactions. Replacements use
+  temporary files, sync, and atomic rename.
+end note
+@enduml

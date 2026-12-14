@@ -1,0 +1,26 @@
+@startuml
+title Browse Live Feature Graph and UML
+start
+:Launch with --ui and valid port;
+:Initialize repository store;
+:Listen on 127.0.0.1 only;
+:Serve embedded page and GET-only JSON endpoints;
+:Fetch graph or UML with no-store cache;
+if (Feature Graph tab?) then (yes)
+  :Draw interactive nodes and dependency edges;
+  :Select feature to inspect files and invariants;
+else (no)
+  :Select Use Case, Class, or Activity tab;
+  if (Activity tab?) then (yes)
+    :Choose slug from sorted list or Previous/Next;
+  endif
+  :Load PlantUML source;
+  :Request SVG from Kroki;
+  if (Kroki fails?) then (yes)
+    :Try PlantUML server;
+  endif
+  :Offer View source and Copy source;
+endif
+:Refresh active view every three seconds;
+stop
+@enduml

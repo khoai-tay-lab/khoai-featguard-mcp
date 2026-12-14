@@ -1,0 +1,43 @@
+@startuml
+title Feature Guard - System Use Cases
+left to right direction
+skinparam packageStyle rectangle
+actor Developer
+actor "Coding Agent" as Agent
+actor "MCP Client" as Client
+actor "Git Worktree" as Git
+actor "Dashboard Viewer" as Viewer
+actor "External SVG Renderer" as Renderer
+
+rectangle "khoai-featguard" {
+  usecase "Build, install, and run" as Build
+  usecase "Initialize repository artifacts" as Init
+  usecase "Inspect owners and invariants" as Inspect
+  usecase "Register feature and dependencies" as Upsert
+  usecase "Synchronize living UML" as UML
+  usecase "Finalize coding session" as Finalize
+  usecase "Browse live graph and diagrams" as Browse
+  usecase "Validate feature paths" as Paths
+  usecase "Compare Git changes with graph" as Drift
+  usecase "Render or read UML source" as Render
+}
+Developer --> Build
+Developer --> Agent : request code change
+Developer --> Viewer : inspect architecture
+Client --> Init : start MCP server
+Client --> Inspect
+Client --> Upsert
+Client --> UML
+Client --> Finalize
+Agent --> Inspect : before edit
+Agent --> Upsert : after edit
+Agent --> UML : after feature updates
+Agent --> Finalize : before completion
+Viewer --> Browse
+Browse .> Render : <<include>>
+Renderer --> Render : SVG service
+Git --> Drift : status and diff
+Upsert .> Paths : <<include>>
+Finalize .> Drift : <<include>>
+Init .> UML : create starter diagrams
+@enduml

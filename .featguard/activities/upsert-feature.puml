@@ -1,0 +1,25 @@
+@startuml
+title Register or Update Feature
+start
+:Receive complete feature ID, metadata, files, dependencies, and invariants;
+if (Session baseline exists?) then (no)
+  :Reject; call inspect_context first;
+  stop
+endif
+:Require nonblank ID, name, description, and invariants;
+:Normalize every declared path within repository;
+:Require every declared file to be an existing regular file;
+:Acquire store process and file locks;
+:Load current version-1 graph;
+:Replace feature node by ID;
+:Validate referenced dependency IDs and all graph paths;
+if (Validation succeeds?) then (yes)
+  :Write graph.json atomically;
+  :Record updated feature ID;
+  :Mark UML synchronization pending;
+else (no)
+  :Preserve prior graph and return error;
+endif
+:Release locks;
+stop
+@enduml

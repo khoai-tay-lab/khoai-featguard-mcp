@@ -1,0 +1,25 @@
+@startuml
+title Initialize Repository Artifacts
+start
+:Start MCP stdio or dashboard with repository root;
+:Resolve root to an existing directory;
+:Acquire process mutex and graph.lock;
+:Create .featguard directory if needed;
+:Create starter Use Case and Class diagrams if absent;
+:Ensure activities is a real directory;
+if (Legacy activity file exists?) then (yes)
+  if (Legacy content is a placeholder?) then (yes)
+    :Remove legacy placeholder;
+  else (no)
+    :Migrate content to available legacy-workflow slug;
+    :Remove legacy file;
+  endif
+endif
+if (graph.json exists?) then (yes)
+  :Decode and validate schema, references, and paths;
+else (no)
+  :Write empty version-1 graph atomically;
+endif
+:Release lock;
+stop
+@enduml
