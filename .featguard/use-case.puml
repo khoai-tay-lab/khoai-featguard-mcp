@@ -13,6 +13,7 @@ rectangle "khoai-featguard" {
   usecase "Build, install, and run" as Build
   usecase "Initialize repository artifacts" as Init
   usecase "Inspect owners and invariants" as Inspect
+  usecase "Confirm existing behavior change" as ConfirmChange
   usecase "Register feature and dependencies" as Upsert
   usecase "Synchronize living UML" as UML
   usecase "Finalize coding session" as Finalize
@@ -30,6 +31,9 @@ Client --> Upsert
 Client --> UML
 Client --> Finalize
 Agent --> Inspect : before edit
+Agent --> ConfirmChange : before changing existing behavior
+Developer --> ConfirmChange : explicit approval
+ConfirmChange .> Inspect : <<extend>>
 Agent --> Upsert : after edit
 Agent --> UML : after feature updates
 Agent --> Finalize : before completion

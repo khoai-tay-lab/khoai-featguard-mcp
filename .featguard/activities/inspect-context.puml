@@ -23,6 +23,19 @@ else (no)
   else (no)
     :Select activities using keywords, paths, and feature names;
   endif
+  if (Existing feature context returned?) then (yes)
+    :Include mandatory confirmation_policy in tool result;
+  endif
+  :Return feature context and diagrams;
 endif
+:Agent reads existing behavior, invariants, and flows;
+if (Existing behavior, contract, invariant, or flow must change?) then (yes)
+  :Agent summarizes affected features, existing versus proposed behavior, and downstream dependents;
+  :Agent asks Developer for explicit confirmation before source edits;
+  if (Developer approves?) then (no)
+    stop
+  endif
+endif
+:Agent may begin editing;
 stop
 @enduml

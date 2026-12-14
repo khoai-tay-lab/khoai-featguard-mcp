@@ -48,7 +48,7 @@
     "developer-guidance": {
       "id": "developer-guidance",
       "name": "Developer workflow and design guidance",
-      "description": "Documents installation, MCP and dashboard setup, the inspect-upsert-UML-finalize workflow, and the checked-in architecture examples and agent instructions.",
+      "description": "Documents installation, MCP and dashboard setup, the inspect-confirm-upsert-UML-finalize workflow, and the checked-in architecture examples and agent instructions.",
       "files": [
         "README.md",
         "templates/AGENTS.md",
@@ -66,6 +66,7 @@
       ],
       "invariants": [
         "The documented agent workflow calls inspect_context before editing, upsert_feature for every changed feature, upsert_uml after the last feature upsert, and finalize_check before completion.",
+        "The mandatory change gate allows additive changes that preserve existing behavior and invariants, but requires explicit user confirmation before editing source files if existing functionality, public contracts or schemas, invariants, or Use Case or Activity flows must change; the agent must summarize affected features, old versus proposed behavior, and downstream dependents.",
         "The documented repository artifacts to commit are .featguard/graph.json, both system diagrams, and all per-use-case activity diagrams; .featguard/graph.lock is ignored.",
         "The README describes the dashboard as optional and read-only, served on loopback, with UML source available offline even though SVG rendering uses external services.",
         "The repository is distributed under the MIT License."
@@ -115,7 +116,7 @@
     "mcp-session-tools": {
       "id": "mcp-session-tools",
       "name": "MCP session and feature tools",
-      "description": "Serves inspect_context, upsert_feature, upsert_uml, and finalize_check over MCP stdio while tracking a first-inspection baseline, updated feature IDs, and UML synchronization.",
+      "description": "Serves inspect_context, upsert_feature, upsert_uml, and finalize_check over MCP stdio while tracking a first-inspection baseline, updated feature IDs, and UML synchronization. Inspection returns a mandatory user-confirmation policy with existing feature context.",
       "files": [
         "internal/mcp/server.go",
         "internal/mcp/handlers.go",
@@ -130,6 +131,7 @@
         "The MCP server initializes the graph before serving stdio and registers exactly the inspect_context, upsert_feature, upsert_uml, and finalize_check tools.",
         "The first inspect_context captures the session baseline; later inspections do not replace it, and max_hops accepts only 1 or 2 with 2 as the default.",
         "inspect_context returns direct owners, bounded dependencies and dependents, strict invariants, both system diagrams, all activity slugs, and all activity contents when at most five exist; larger collections are selected by matching keywords.",
+        "When inspect_context returns existing feature context, confirmation_policy permits additive changes that preserve behavior and invariants but requires explicit user approval before source edits that change existing behavior, public contracts or schemas, invariants, or Use Case or Activity flows.",
         "upsert_feature requires nonempty ID, name, and description, rejects blank invariants and invalid or missing files, persists a complete node, records its ID, and resets UML synchronization.",
         "upsert_uml requires prior inspection, validates and persists supplied diagrams, and marks the session UML-synchronized; a later feature upsert resets that marker.",
         "finalize_check requires a baseline, at least one updated feature, Git reconciliation of changed paths, and UML synchronization after the last feature upsert."

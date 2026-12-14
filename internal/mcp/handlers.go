@@ -21,15 +21,16 @@ type InspectRequest struct {
 
 // InspectResult contains direct owners and bounded graph context.
 type InspectResult struct {
-	Message          string               `json:"message"`
-	DirectOwners     []*graph.FeatureNode `json:"direct_owners"`
-	Dependencies     []*graph.FeatureNode `json:"dependencies"`
-	Dependents       []*graph.FeatureNode `json:"dependents"`
-	StrictInvariants map[string][]string  `json:"strict_invariants"`
-	UseCasePUML      string               `json:"use_case_puml"`
-	ClassPUML        string               `json:"class_puml"`
-	ActivitySlugs    []string             `json:"activity_slugs"`
-	Activities       map[string]string    `json:"activities"`
+	Message            string               `json:"message"`
+	ConfirmationPolicy string               `json:"confirmation_policy,omitempty"`
+	DirectOwners       []*graph.FeatureNode `json:"direct_owners"`
+	Dependencies       []*graph.FeatureNode `json:"dependencies"`
+	Dependents         []*graph.FeatureNode `json:"dependents"`
+	StrictInvariants   map[string][]string  `json:"strict_invariants"`
+	UseCasePUML        string               `json:"use_case_puml"`
+	ClassPUML          string               `json:"class_puml"`
+	ActivitySlugs      []string             `json:"activity_slugs"`
+	Activities         map[string]string    `json:"activities"`
 }
 
 // UpsertRequest describes one complete feature node after editing.
@@ -191,6 +192,9 @@ func (h *ToolHandlers) InspectContext(ctx context.Context, req InspectRequest) (
 		node := dependents[id]
 		result.Dependents = append(result.Dependents, node)
 		addInvariants(result.StrictInvariants, node)
+	}
+	if len(result.StrictInvariants) > 0 {
+		result.ConfirmationPolicy = "CHANGE GATE (MANDATORY CONFIRMATION): Additive changes that preserve all existing feature behaviors and invariants may proceed directly. If fulfilling the request requires altering existing behavior, changing public contracts or schemas, or modifying or removing any existing invariant or Use Case or Activity flow, the agent MUST STOP before editing any source files. Explain the affected features, the existing behavior, invariant, or flow versus the proposed change, and downstream dependents. Ask the user for explicit confirmation and proceed only after approval. Then call upsert_feature and upsert_uml to reflect the approved change."
 	}
 	activityCandidates := append([]string{}, req.Keywords...)
 	activityCandidates = append(activityCandidates, req.Paths...)

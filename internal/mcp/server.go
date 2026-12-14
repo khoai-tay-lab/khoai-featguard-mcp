@@ -70,7 +70,7 @@ func (s *Server) RunStdio(ctx context.Context) error {
 func (s *Server) registerTools() {
 	sdkmcp.AddTool(s.sdkServer, &sdkmcp.Tool{
 		Name:        "inspect_context",
-		Description: "MUST call BEFORE editing any repository files. Load the feature graph, direct owners, one or two hops of dependencies and dependents, strict invariants, the full system-wide Use Case and Class diagrams, all activity slugs, and relevant per-use-case Activity diagram contents. If more than five activities exist, pass keywords to select relevant workflows. Read returned diagrams before editing. Replace starter placeholders and create missing per-use-case activities with upsert_uml.",
+		Description: "MUST call BEFORE editing any repository files. Load the feature graph, direct owners, one or two hops of dependencies and dependents, strict invariants, the full system-wide Use Case and Class diagrams, all activity slugs, and relevant per-use-case Activity diagram contents. When existing features are returned, obey the confirmation_policy change gate before editing. If more than five activities exist, pass keywords to select relevant workflows. Read returned diagrams before editing. Replace starter placeholders and create missing per-use-case activities with upsert_uml.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input InspectRequest) (*sdkmcp.CallToolResult, InspectResult, error) {
 		result, err := s.handlers.InspectContext(ctx, input)
 		return nil, result, err

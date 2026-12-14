@@ -1,5 +1,5 @@
 @startuml
-title Feature Guard MCP Server - Automated Coding Workflow
+title Feature Guard MCP Server - Coding Workflow
 
 |LLM Agent (Codex)|
 start
@@ -7,40 +7,41 @@ start
 :Call inspect_context before editing files;
 
 |MCP Server|
-:Load .featguard/graph.json;
-:Capture the graph baseline for this session;
-:Resolve impacted features and dependencies\nwithin one or two graph hops;
-:Return impacted features and strict invariants;
+:Load feature graph and living UML;
+:Capture the first inspection as the session baseline;
+:Return matched features, dependencies, invariants,\ndiagrams, and confirmation_policy;
 
 |LLM Agent (Codex)|
-:Read the returned feature context,\ndependencies, and strict invariants;
-:Modify or create source files\nwhile respecting the invariants;
+:Read existing feature behavior, invariants,\nand Use Case and Activity flows;
+if (Existing behavior, contract, invariant, or flow must change?) then (yes)
+  :Summarize affected features, existing versus proposed\nbehavior, and downstream dependents;
+  :Ask developer for explicit confirmation;
+  |Developer|
+  if (Approval given?) then (no)
+    stop
+  endif
+  |LLM Agent (Codex)|
+endif
+:Edit source files while preserving all unapproved behavior;
 
 repeat
-  :Call upsert_feature for every changed feature;
+  :Call upsert_feature for each changed feature;
   |MCP Server|
-  :Validate that each declared feature path exists on disk;
-  if (Any declared path is missing?) then (yes)
-    :Return an actionable path validation error;
+  :Validate files and persist complete graph nodes;
+  |LLM Agent (Codex)|
+  :Call upsert_uml after the last feature upsert;
+  |MCP Server|
+  :Validate and persist reviewed living diagrams;
+  |LLM Agent (Codex)|
+  :Call finalize_check;
+  |MCP Server|
+  :Reconcile Git changes with updated features\nand verify UML synchronization;
+  if (Graph drift or UML sync pending?) then (yes)
+    :Return actionable reconciliation error;
     |LLM Agent (Codex)|
-    :Correct paths or create the required files;
-  else (no)
-    :Persist updated graph nodes with a file lock;
-    :Record updated feature IDs for this session;
-    |LLM Agent (Codex)|
-    :Call finalize_check;
-    |MCP Server|
-    :Collect staged and unstaged changes from git diff\nand untracked paths from git status;\nexclude .featguard/graph.json metadata;
-    :Compare changed paths with updated graph nodes;\nreconcile deleted or renamed paths against the baseline;
-    if (Graph drift or unregistered changed paths?) then (yes)
-      :Return an actionable error listing paths\nand graph nodes that need updates;
-      |LLM Agent (Codex)|
-      :Reconcile source files and feature graph entries;
-    else (no)
-      :Return a successful final check;
-    endif
+    :Correct feature graph or UML;
   endif
-repeat while (Path errors or graph drift remain?) is (yes)
+repeat while (Graph drift or UML sync pending?) is (yes)
 
 |LLM Agent (Codex)|
 :Complete the coding session;

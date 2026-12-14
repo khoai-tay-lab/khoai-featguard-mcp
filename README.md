@@ -20,7 +20,13 @@ sequenceDiagram
     participant Git as Git worktree
     Developer->>Agent: Request a code change
     Agent->>Guard: inspect_context(paths, feature_ids, max_hops)
-    Guard-->>Agent: Owners, context, invariants, system diagrams, relevant activities
+    Guard-->>Agent: Owners, invariants, diagrams, confirmation_policy
+    alt Existing behavior, public contract, invariant, or flow must change
+        Agent->>Developer: Summarize affected features, current versus proposed behavior, and downstream dependents; ask for confirmation
+        Developer-->>Agent: Explicit approval before source edits
+    else Additive change preserves existing behavior and invariants
+        Agent->>Agent: Proceed with existing behavior preserved
+    end
     opt Graph is empty
         Guard-->>Agent: Scan repository and register initial features
         Agent->>Guard: upsert_feature for each discovered feature
@@ -38,6 +44,8 @@ sequenceDiagram
         Guard-->>Agent: Session may complete
     end
 ```
+
+**Change Gate (Mandatory Confirmation).** After `inspect_context`, never silently modify existing functionality, public interfaces or schemas, documented invariants, or Use Case or Activity flows. Additive changes that preserve all existing feature behaviors and invariants may proceed directly. If the request requires changing an existing feature, invariant, public contract, or flow, stop before editing source files. Tell the user which features are affected, how existing behavior or invariants differ from the proposed change, and which downstream dependents are impacted. Proceed only after explicit user approval, then call `upsert_feature` and `upsert_uml` to reflect the approved change.
 
 For an existing repository, server startup creates an empty graph and valid starter Use Case and Class diagrams if needed. On load, it renames legacy `.featguard/01-use-case.puml` and `.featguard/03-class.puml` to the new filenames when those new files are absent, preserving their contents. `inspect_context` returns those diagrams, all activity slugs, and matching Activity diagram contents; it returns all activities when there are five or fewer. Register initial features with `upsert_feature`, replace placeholders and add per-use-case workflows with `upsert_uml`, then commit the files in `.featguard/`. Non-placeholder content from the legacy `.featguard/02-activity.puml` is migrated to `activities/legacy-workflow.puml` on load. A dependency ID must already exist when a feature is upserted; for mutual dependencies, register both nodes first and then update their `depends_on` lists. The graph permits cycles, and traversal remains cycle-safe.
 
@@ -130,7 +138,7 @@ Follow these exact steps:
 
 | Tool | Inputs | Behavior |
 | --- | --- | --- |
-| `inspect_context` | `paths?: string[]`, `feature_ids?: string[]`, `keywords?: string[]`, `max_hops?: 1 \| 2` (default `2`) | **Call before editing.** Returns owners, dependencies, invariants, system-wide UML content, all activity slugs, and relevant Activity contents (all when at most five exist). Starter content prompts bootstrapping. |
+| `inspect_context` | `paths?: string[]`, `feature_ids?: string[]`, `keywords?: string[]`, `max_hops?: 1 \| 2` (default `2`) | **Call before editing.** Returns owners, dependencies, invariants, system-wide UML content, all activity slugs, and relevant Activity contents (all when at most five exist). When existing features are returned, `confirmation_policy` states the mandatory change gate. Starter content prompts bootstrapping. |
 | `upsert_feature` | `id`, `name`, `description`, `files`, `depends_on`, `invariants` | **Call after editing for every changed feature.** Validates that listed files exist inside the repository, persists the complete node, and records its ID for finalization. Write names, descriptions, and invariants in English regardless of prompt language. |
 | `upsert_uml` | `use_case_puml?`, `class_puml?`, `activities?: {slug: string}`, `delete_activities?: string[]` | **Call after the last feature upsert.** Atomically replaces supplied diagrams under the graph lock; activity names become safe kebab-case files. Use complete English `@startuml` … `@enduml` text. Delete obsolete activities by slug. |
 | `finalize_check` | None | **Call after graph and UML sync.** Compares Git changes with updated graph nodes and the inspection baseline. Returns drift or missing-UML-sync errors until both are reconciled. |

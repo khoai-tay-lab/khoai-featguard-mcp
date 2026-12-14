@@ -86,7 +86,18 @@ package "internal/mcp" {
     +FinalizeCheck(ctx)
   }
   class InspectRequest
-  class InspectResult
+  class InspectResult {
+    +Message: string
+    +ConfirmationPolicy: string
+    +DirectOwners: FeatureNode list
+    +Dependencies: FeatureNode list
+    +Dependents: FeatureNode list
+    +StrictInvariants: map of string lists
+    +UseCasePUML: string
+    +ClassPUML: string
+    +ActivitySlugs: string list
+    +Activities: map of strings
+  }
   class UpsertRequest
   class UpsertUMLRequest
   class FinalizeResult

@@ -55,8 +55,22 @@ func TestFullSessionWorkflow(t *testing.T) {
 	if len(inspected.StrictInvariants) != 3 || len(inspected.StrictInvariants["foundation"]) != 1 {
 		t.Fatalf("strict invariants = %#v", inspected.StrictInvariants)
 	}
+	for _, instruction := range []string{"MANDATORY CONFIRMATION", "Additive changes", "MUST STOP before editing any source files", "explicit confirmation", "downstream dependents", "upsert_feature", "upsert_uml"} {
+		if !strings.Contains(inspected.ConfirmationPolicy, instruction) {
+			t.Errorf("confirmation_policy is missing %q: %q", instruction, inspected.ConfirmationPolicy)
+		}
+	}
 	if !graph.IsUMLPlaceholder(inspected.UseCasePUML) || !graph.IsUMLPlaceholder(inspected.ClassPUML) || len(inspected.ActivitySlugs) != 0 {
 		t.Fatal("inspect_context did not return the system-wide starters and empty activity list")
+	}
+	dependentInspect := callTool(t, ctx, client, "inspect_context", map[string]any{"paths": []string{"foundation.go"}, "max_hops": 2})
+	if dependentInspect.IsError {
+		t.Fatalf("dependent inspection failed: %s", toolText(dependentInspect))
+	}
+	var dependentContext InspectResult
+	decodeResult(t, dependentInspect, &dependentContext)
+	if len(dependentContext.Dependents) != 2 || dependentContext.ConfirmationPolicy == "" {
+		t.Fatalf("dependent features are missing the change gate: %#v", dependentContext)
 	}
 
 	writeSource(t, root, "core.go", "package app\n// changed core\n")
@@ -181,6 +195,9 @@ func TestInspectSelectsRelevantActivitiesOverFive(t *testing.T) {
 	if len(result.ActivitySlugs) != 6 || len(result.Activities) != 1 || result.Activities["query-rag"] == "" {
 		t.Fatalf("activity matching failed: %#v", result)
 	}
+	if result.ConfirmationPolicy == "" {
+		t.Fatal("matched feature without invariants is missing confirmation_policy")
+	}
 	inspect = callTool(t, ctx, client, "inspect_context", map[string]any{"keywords": []string{"export report"}})
 	if inspect.IsError {
 		t.Fatal(toolText(inspect))
@@ -211,6 +228,9 @@ func TestEmptyGraphAndWorkflowOrdering(t *testing.T) {
 	decodeResult(t, inspected, &result)
 	if !strings.Contains(result.Message, "Scan the repository") || !strings.Contains(result.Message, "upsert_feature") {
 		t.Fatalf("empty-graph instructions = %q", result.Message)
+	}
+	if result.ConfirmationPolicy != "" {
+		t.Fatalf("empty graph unexpectedly requires confirmation: %q", result.ConfirmationPolicy)
 	}
 	beforeUpsert := callTool(t, ctx, client, "finalize_check", map[string]any{})
 	if !beforeUpsert.IsError || !strings.Contains(toolText(beforeUpsert), "upsert_feature") {
