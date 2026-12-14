@@ -51,10 +51,11 @@ git clone https://github.com/khoai-tay-lab/khoai-featguard-mcp.git
 cd khoai-featguard-mcp
 make build                           # bin/khoai-featguard
 make test                            # go test -race ./...
+make install                         # ~/.local/bin/khoai-featguard
 go install ./cmd/khoai-featguard     # installs to GOBIN or GOPATH/bin
 ```
 
-`make install` also builds and runs `go install`. To cross-compile from a POSIX shell, run:
+`make install` builds and copies the binary to `~/.local/bin/khoai-featguard`. Add `~/.local/bin` to your `PATH` if needed. To cross-compile from a POSIX shell, run:
 
 ```sh
 mkdir -p bin
@@ -64,6 +65,17 @@ GOOS=windows GOARCH=amd64 go build -o bin/khoai-featguard-windows-amd64.exe ./cm
 ```
 
 Run the binary in the repository whose graph you want to maintain: `khoai-featguard --repo-root /absolute/path/to/target-repository`. The flag defaults to the current working directory. The server speaks MCP over stdin and stdout; start it through an MCP client for normal use.
+
+## Local graph visualizer
+
+Run the optional browser dashboard from the target repository:
+
+```sh
+khoai-featguard --ui
+# Open http://127.0.0.1:8765
+```
+
+Use `--repo-root /absolute/path/to/repository` to view another repository and `--port 9000` to choose a different loopback port. The dashboard reads `.featguard/graph.json` through the same graph store as the MCP server and refreshes every three seconds, so edits made by Codex appear automatically. Click a feature to see its ID, description, owned files, dependencies, and strict invariants; arrows point from each feature to its dependencies. An empty repository graph is initialized automatically. The page loads Vis Network from a pinned CDN URL, so the interactive graph needs an internet connection in the browser. Running without `--ui` continues to serve MCP over stdio.
 
 ## Setup with Codex (CLI and VS Code)
 

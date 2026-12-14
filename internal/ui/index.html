@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Feature Guard · Graph Visualizer</title>
+  <style>
+    :root { color-scheme: light; font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f5f7fb; color: #18253b; }
+    * { box-sizing: border-box; }
+    html, body { height: 100vh; overflow: hidden; margin: 0; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: 64px; padding: .35rem 1.5rem; overflow: hidden; background: #fff; border-bottom: 1px solid #dce3ed; }
+    h1 { margin: 0; font-size: 1.25rem; letter-spacing: -.02em; }
+    h1 span { color: #476689; font-weight: 500; }
+    header p { margin: .15rem 0 0; color: #52647d; font-size: .875rem; }
+    .status { display: flex; align-items: center; gap: .75rem; color: #52647d; font-size: .875rem; text-align: right; }
+    .status.error { color: #ae3038; }
+    button { border: 1px solid #cdd8e8; border-radius: .5rem; background: #fff; color: #1b416f; padding: .45rem .7rem; font: inherit; cursor: pointer; white-space: nowrap; }
+    button:hover, button:focus-visible { border-color: #3673c5; background: #edf5ff; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 360px); height: calc(100vh - 64px); min-height: 0; overflow: hidden; }
+    .canvas-wrap { position: relative; width: 100%; height: calc(100vh - 64px); min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(circle at center, #fff 0, #f4f8fd 70%); }
+    #network { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    .canvas-error { position: absolute; z-index: 10; top: 1rem; left: 1rem; right: 1rem; padding: .8rem 1rem; border: 1px solid #e8a5a9; border-radius: .5rem; background: #fff2f2; box-shadow: 0 4px 16px #18253b1a; color: #98232b; overflow-wrap: anywhere; }
+    .canvas-error[hidden] { display: none; }
+    .empty { position: absolute; inset: 0; display: grid; place-content: center; padding: 2rem; text-align: center; color: #52647d; pointer-events: none; }
+    .empty[hidden] { display: none; }
+    .empty strong { color: #18253b; font-size: 1.1rem; }
+    aside { min-height: 0; overflow-y: auto; background: #fff; border-left: 1px solid #dce3ed; padding: 1.35rem 1.5rem 2rem; }
+    aside h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
+    aside .hint { color: #52647d; margin: .5rem 0 0; }
+    .field { margin-top: 1.25rem; }
+    .field h3 { margin: 0 0 .35rem; color: #52647d; font-size: .73rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .field p { margin: 0; overflow-wrap: anywhere; }
+    .field ul { margin: 0; padding-left: 1.15rem; overflow-wrap: anywhere; }
+    .field li + li { margin-top: .35rem; }
+    .field code { font-size: .9em; }
+    .muted { color: #718097; }
+    #details[hidden] { display: none; }
+    @media (max-width: 760px) {
+      header { padding: .35rem .75rem; }
+      header p { display: none; }
+      main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 60%) minmax(0, 40%); }
+      .canvas-wrap { height: 100%; }
+      aside { border-left: 0; border-top: 1px solid #dce3ed; }
+    }
+    @media (max-width: 520px) {
+      h1 { font-size: 1rem; }
+      h1 span, #status-text { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Feature Guard <span>· Graph Visualizer</span></h1>
+      <p>Follow dependencies and inspect the invariants that protect each feature.</p>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite">
+      <span id="status-text">Loading graph…</span>
+      <button id="fit" type="button">Fit graph</button>
+    </div>
+  </header>
+  <main>
+    <section class="canvas-wrap" aria-label="Interactive feature dependency graph">
+      <div id="network"></div>
+      <div class="empty" id="empty" hidden></div>
+      <div class="canvas-error" id="canvas-error" role="alert" hidden></div>
+    </section>
+    <aside aria-label="Feature details">
+      <h2 id="panel-title">Select a feature</h2>
+      <p class="hint" id="panel-hint">Click a graph node to inspect its files, dependencies, and strict invariants. Arrows point from a feature to what it depends on.</p>
+      <div id="details" hidden>
+        <div class="field"><h3>Feature ID</h3><p><code id="feature-id"></code></p></div>
+        <div class="field"><h3>Description</h3><p id="description"></p></div>
+        <div class="field"><h3>Owned files</h3><ul id="files"></ul></div>
+        <div class="field"><h3>Dependencies</h3><ul id="dependencies"></ul></div>
+        <div class="field"><h3>Strict invariants</h3><ul id="invariants"></ul></div>
+      </div>
+    </aside>
+  </main>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.13/standalone/umd/vis-network.min.js"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const status = document.getElementById("status");
+      const statusText = document.getElementById("status-text");
+      const canvasError = document.getElementById("canvas-error");
+      const empty = document.getElementById("empty");
+      const details = document.getElementById("details");
+      const panelTitle = document.getElementById("panel-title");
+      const panelHint = document.getElementById("panel-hint");
+      let features = new Map();
+      let selectedID = null;
+      let lastGraph = "";
+      let refreshing = false;
+      let initialFitDone = false;
+      let initialFitScheduled = false;
+      let persistentError = false;
+
+      function showError(message, persistent = false) {
+        if (persistentError && !persistent) return;
+        if (persistent) persistentError = true;
+        status.classList.add("error");
+        statusText.textContent = message;
+        canvasError.textContent = message;
+        canvasError.hidden = false;
+      }
+
+      window.addEventListener("error", event => showError(`Dashboard error: ${event.message || "Unknown error"}`, true));
+      window.addEventListener("unhandledrejection", event => showError(`Dashboard error: ${String(event.reason)}`, true));
+
+      if (!window.vis || !window.vis.Network || !window.vis.DataSet) {
+        showError("Graph library could not load. Check your internet connection and reload this page.", true);
+        return;
+      }
+
+      const nodes = new vis.DataSet();
+      const edges = new vis.DataSet();
+      let network;
+      try {
+        network = new vis.Network(document.getElementById("network"), { nodes, edges }, {
+          autoResize: true,
+          nodes: { shape: "box", margin: 12, borderWidth: 1.5, color: { background: "#eef5ff", border: "#5390d4", highlight: { background: "#dcecff", border: "#1e64af" } }, font: { color: "#183a62", size: 15 }, widthConstraint: { maximum: 190 } },
+          edges: { arrows: { to: { enabled: true, scaleFactor: .8 } }, color: { color: "#8194ad", highlight: "#2f6cb2" }, smooth: { type: "dynamic" } },
+          interaction: { hover: true, navigationButtons: true, keyboard: true },
+          physics: { stabilization: { iterations: 150, fit: false } }
+        });
+      } catch (error) {
+        showError(`Could not initialize graph: ${error.message}`, true);
+        return;
+      }
+
+      network.on("click", event => {
+        if (event.nodes.length) {
+          selectedID = event.nodes[0];
+          renderDetails();
+        }
+      });
+      document.getElementById("fit").addEventListener("click", () => {
+        initialFitDone = true;
+        network.fit({ animation: true });
+      });
+
+      function fitInitial() {
+        if (initialFitDone) return;
+        initialFitDone = true;
+        network.fit();
+      }
+
+      function renderList(id, items, asCode = false) {
+        const list = document.getElementById(id);
+        list.replaceChildren();
+        if (!Array.isArray(items) || !items.length) {
+          const item = document.createElement("li");
+          item.className = "muted";
+          item.textContent = "None";
+          list.append(item);
+          return;
+        }
+        for (const value of items) {
+          const item = document.createElement("li");
+          if (asCode) {
+            const code = document.createElement("code");
+            code.textContent = String(value);
+            item.append(code);
+          } else {
+            item.textContent = String(value);
+          }
+          list.append(item);
+        }
+      }
+
+      function renderDetails() {
+        const feature = features.get(selectedID);
+        if (!feature) {
+          selectedID = null;
+          details.hidden = true;
+          panelTitle.textContent = "Select a feature";
+          panelHint.hidden = false;
+          return;
+        }
+        details.hidden = false;
+        panelHint.hidden = true;
+        panelTitle.textContent = feature.name || selectedID;
+        document.getElementById("feature-id").textContent = selectedID;
+        document.getElementById("description").textContent = feature.description || "No description";
+        renderList("files", feature.files, true);
+        renderList("dependencies", feature.dependsOn, true);
+        renderList("invariants", feature.invariants);
+      }
+
+      function renderGraph(graph) {
+        features = new Map(Object.entries(graph.features || {}));
+        const nextNodes = [];
+        const nextEdges = [];
+        for (const [id, feature] of features) {
+          nextNodes.push({ id, label: feature.name || id });
+          for (const dependency of feature.dependsOn || []) {
+            if (features.has(dependency)) nextEdges.push({ id: JSON.stringify([id, dependency]), from: id, to: dependency });
+          }
+        }
+        const nextNodeIDs = new Set(nextNodes.map(node => node.id));
+        const nextEdgeIDs = new Set(nextEdges.map(edge => edge.id));
+        if (nextNodes.length && !initialFitScheduled) {
+          initialFitScheduled = true;
+          network.once("stabilized", fitInitial);
+          setTimeout(fitInitial, 500);
+        }
+        edges.remove(edges.getIds().filter(id => !nextEdgeIDs.has(id)));
+        nodes.remove(nodes.getIds().filter(id => !nextNodeIDs.has(id)));
+        nodes.update(nextNodes.filter(node => nodes.get(node.id)?.label !== node.label));
+        edges.update(nextEdges.filter(edge => !edges.get(edge.id)));
+        if (features.has(selectedID)) network.selectNodes([selectedID]);
+        renderDetails();
+        empty.hidden = features.size > 0;
+        if (!empty.hidden) {
+          empty.replaceChildren();
+          const heading = document.createElement("strong");
+          heading.textContent = "No features registered yet";
+          const message = document.createElement("span");
+          message.textContent = "Run inspect_context, scan the repository, and populate the graph with upsert_feature.";
+          empty.append(heading, message);
+        }
+      }
+
+      async function refresh() {
+        if (refreshing) return;
+        refreshing = true;
+        try {
+          const response = await fetch("/api/graph", { cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+          const raw = await response.text();
+          if (raw !== lastGraph) {
+            renderGraph(JSON.parse(raw));
+            lastGraph = raw;
+          }
+          if (!persistentError) {
+            status.classList.remove("error");
+            statusText.textContent = `${features.size} feature${features.size === 1 ? "" : "s"} · Auto-refresh every 3 seconds`;
+            canvasError.hidden = true;
+            canvasError.textContent = "";
+          }
+        } catch (error) {
+          showError(`Could not load graph: ${error.message}`);
+        } finally {
+          refreshing = false;
+        }
+      }
+
+      refresh();
+      setInterval(refresh, 3000);
+    })();
+  </script>
+</body>
+</html>

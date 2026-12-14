@@ -2,6 +2,7 @@
 
 GO ?= go
 BIN_DIR ?= bin
+INSTALL_DIR ?= $(HOME)/.local/bin
 
 build:
 	mkdir -p $(BIN_DIR)
@@ -11,4 +12,5 @@ test:
 	$(GO) test -race ./...
 
 install: build
-	$(GO) install ./cmd/khoai-featguard
+	mkdir -p "$(INSTALL_DIR)"
+	install -m 755 "$(BIN_DIR)/khoai-featguard" "$(INSTALL_DIR)/khoai-featguard"
