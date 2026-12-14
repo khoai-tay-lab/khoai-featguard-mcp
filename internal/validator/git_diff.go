@@ -33,7 +33,7 @@ func NewGitValidator(repoRoot string) (*GitValidator, error) {
 }
 
 // ChangedPaths returns every staged, unstaged, renamed, or untracked path.
-// Both sides of a rename are included. Graph metadata is excluded.
+// Both sides of a rename are included. Feature Guard metadata is excluded.
 func (v *GitValidator) ChangedPaths(ctx context.Context) ([]string, error) {
 	changes, err := v.collectChanges(ctx)
 	if err != nil {
@@ -155,7 +155,13 @@ func (v *GitValidator) ownersByPath(g *graph.FeatureGraph) (map[string][]string,
 }
 
 func isGraphMetadata(path string) bool {
-	return path == ".featguard/graph.json" || path == ".featguard/graph.lock"
+	switch path {
+	case ".featguard/graph.json", ".featguard/graph.lock",
+		".featguard/01-use-case.puml", ".featguard/02-activity.puml", ".featguard/03-class.puml":
+		return true
+	default:
+		return false
+	}
 }
 
 func (v *GitValidator) collectChanges(ctx context.Context) ([]gitChange, error) {

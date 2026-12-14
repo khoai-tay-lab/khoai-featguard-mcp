@@ -6,7 +6,7 @@ An automatic Feature Dependency & Invariants MCP Server that prevents AI coding 
 
 Syntax checks, AST tools, and tests can find many code-level problems, but they do not tell an agent which feature owns a file, what other features depend on it, or which behavior must remain true. Feature Guard records that semantic context as feature nodes, dependencies, and strict invariants.
 
-The server creates `.featguard/graph.json` automatically in the target repository. It needs no database or hosted service. Commit **`graph.json` to Git** so the graph is reviewed and shared with the code. After an edit, `finalize_check` compares staged, unstaged, renamed, deleted, and untracked Git paths with the feature nodes updated in the current session. It reports paths that are missing from the updated graph or still listed after deletion or rename. `.featguard/graph.json` and `.featguard/graph.lock` are excluded from that comparison.
+The server creates `.featguard/graph.json` and three starter PlantUML diagrams automatically in the target repository. It needs no database or hosted service for storage. Commit **`graph.json` and the `.featguard/*.puml` files to Git** so the feature graph and diagrams are reviewed with the code. After an edit, `finalize_check` compares staged, unstaged, renamed, deleted, and untracked Git paths with the feature nodes updated in the current session. It reports paths that are missing from the updated graph or still listed after deletion or rename. Feature Guard's graph, UML files, and lock file are excluded from that code-path comparison.
 
 Feature Guard surfaces invariants and enforces graph consistency; it does not prove that changed code satisfies an invariant. Keep running the project's tests and reviewing behavior.
 
@@ -20,13 +20,16 @@ sequenceDiagram
     participant Git as Git worktree
     Developer->>Agent: Request a code change
     Agent->>Guard: inspect_context(paths, feature_ids, max_hops)
-    Guard-->>Agent: Owners, 1-2 hop context, strict invariants
+    Guard-->>Agent: Owners, 1-2 hop context, invariants, three UML diagrams
     opt Graph is empty
         Guard-->>Agent: Scan repository and register initial features
         Agent->>Guard: upsert_feature for each discovered feature
     end
     Agent->>Git: Edit code while preserving invariants
     Agent->>Guard: upsert_feature for every changed feature
+    opt Features, workflows, or architecture changed
+        Agent->>Guard: upsert_uml for affected diagrams
+    end
     Agent->>Guard: finalize_check
     Guard->>Git: Read git status and staged/unstaged git diff
     alt Graph drift
@@ -38,7 +41,7 @@ sequenceDiagram
     end
 ```
 
-For an existing repository, server startup creates an empty graph if needed. The first `inspect_context` call then tells the agent to scan the codebase. Register initial features with `upsert_feature`, then commit `.featguard/graph.json`. A dependency ID must already exist when a feature is upserted; for mutual dependencies, register both nodes first and then update their `depends_on` lists. The graph permits cycles, and traversal remains cycle-safe.
+For an existing repository, server startup creates an empty graph and valid starter Use Case, Activity, and Class diagrams if needed. The first `inspect_context` call returns all three diagrams and tells the agent to scan the codebase when they still contain placeholders. Register initial features with `upsert_feature`, replace placeholders with `upsert_uml`, then commit the files in `.featguard/`. A dependency ID must already exist when a feature is upserted; for mutual dependencies, register both nodes first and then update their `depends_on` lists. The graph permits cycles, and traversal remains cycle-safe.
 
 Feature paths are stored as clean repository-relative slash paths. An upsert rejects paths outside the repository or files that do not exist. Remove deleted or renamed-away paths from the feature's `files` list.
 
@@ -75,7 +78,9 @@ khoai-featguard --ui
 # Open http://127.0.0.1:8765
 ```
 
-Use `--repo-root /absolute/path/to/repository` to view another repository and `--port 9000` to choose a different loopback port. The dashboard reads `.featguard/graph.json` through the same graph store as the MCP server and refreshes every three seconds, so edits made by Codex appear automatically. Click a feature to see its ID, description, owned files, dependencies, and strict invariants; arrows point from each feature to its dependencies. An empty repository graph is initialized automatically. The page loads Vis Network from a pinned CDN URL, so the interactive graph needs an internet connection in the browser. Running without `--ui` continues to serve MCP over stdio.
+Use `--repo-root /absolute/path/to/repository` to view another repository and `--port 9000` to choose a different loopback port. The four tabs show the interactive **Feature Graph** plus the **Use Case**, **Activity**, and **Class** diagrams from `.featguard/`. The active view refreshes every three seconds. Click a feature to inspect its files and invariants; use **View source** and **Copy source** on a UML tab to read its PlantUML text offline.
+
+The browser loads Vis Network from a CDN and sends the UML source encoded in SVG image URLs to Kroki, falling back to the PlantUML server. SVG rendering therefore needs internet access and shares diagram text with those services; the raw source view stays available offline. Running without `--ui` continues to serve MCP over stdio.
 
 ## Setup with Codex (CLI and VS Code)
 
@@ -95,14 +100,15 @@ Copy the agent workflow into the **target repository root** before starting a ne
 cp /absolute/path/to/khoai-featguard-mcp/templates/AGENTS.md /absolute/path/to/target-repository/AGENTS.md
 ```
 
-If that repository already has an `AGENTS.md`, merge the [template](templates/AGENTS.md) into it instead of overwriting its instructions. Codex reads repository `AGENTS.md` files at session start; see the [Codex guidance reference](https://learn.chatgpt.com/docs/agent-configuration/agents-md). Commit `AGENTS.md` and `.featguard/graph.json`, and add `.featguard/graph.lock` to the target repository's `.gitignore`.
+If that repository already has an `AGENTS.md`, merge the [template](templates/AGENTS.md) into it instead of overwriting its instructions. Codex reads repository `AGENTS.md` files at session start; see the [Codex guidance reference](https://learn.chatgpt.com/docs/agent-configuration/agents-md). Commit `AGENTS.md`, `.featguard/graph.json`, and the three `.featguard/*.puml` files; add `.featguard/graph.lock` to the target repository's `.gitignore`.
 
 ## MCP tools reference
 
 | Tool | Inputs | Behavior |
 | --- | --- | --- |
-| `inspect_context` | `paths?: string[]`, `feature_ids?: string[]`, `max_hops?: 1 \| 2` (default `2`) | **Call before editing.** Captures the session baseline on first use. Returns direct feature owners, bounded dependencies and dependents, and their strict invariants. Empty selectors inspect all features; an empty graph prompts bootstrapping. |
+| `inspect_context` | `paths?: string[]`, `feature_ids?: string[]`, `max_hops?: 1 \| 2` (default `2`) | **Call before editing.** Returns owners, dependencies, invariants, and the complete contents of all three living diagrams. Starter content prompts bootstrapping. |
 | `upsert_feature` | `id`, `name`, `description`, `files`, `depends_on`, `invariants` | **Call after editing for every changed feature.** Validates that listed files exist inside the repository, persists the complete node, and records its ID for finalization. Write names, descriptions, and invariants in English regardless of prompt language. |
+| `upsert_uml` | `use_case_puml?`, `activity_puml?`, `class_puml?` | Atomically replaces each supplied diagram under the graph lock. Use complete `@startuml` … `@enduml` text in English when features, workflows, or architecture change. Omitted diagrams remain unchanged. |
 | `finalize_check` | None | **Call after edits and upserts.** Compares Git changes with updated graph nodes and the inspection baseline. Returns actionable drift errors until changed, deleted, and renamed paths are reconciled. |
 
 ## Architecture and design docs

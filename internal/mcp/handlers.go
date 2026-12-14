@@ -25,6 +25,9 @@ type InspectResult struct {
 	Dependencies     []*graph.FeatureNode `json:"dependencies"`
 	Dependents       []*graph.FeatureNode `json:"dependents"`
 	StrictInvariants map[string][]string  `json:"strict_invariants"`
+	UseCasePUML      string               `json:"use_case_puml"`
+	ActivityPUML     string               `json:"activity_puml"`
+	ClassPUML        string               `json:"class_puml"`
 }
 
 // UpsertRequest describes one complete feature node after editing.
@@ -42,6 +45,19 @@ type UpsertResult struct {
 	Message   string   `json:"message"`
 	FeatureID string   `json:"feature_id"`
 	Files     []string `json:"files"`
+}
+
+// UpsertUMLRequest replaces only the supplied living PlantUML diagrams.
+type UpsertUMLRequest struct {
+	UseCasePUML  *string `json:"use_case_puml,omitempty" jsonschema:"Optional complete Use Case diagram in English. Start with @startuml and end with @enduml. Update when actors, capabilities, or feature interactions change."`
+	ActivityPUML *string `json:"activity_puml,omitempty" jsonschema:"Optional complete Activity diagram in English. Start with @startuml and end with @enduml. Update when workflows or decision paths change."`
+	ClassPUML    *string `json:"class_puml,omitempty" jsonschema:"Optional complete Class diagram in English. Start with @startuml and end with @enduml. Update when packages, classes, structs, methods, or relationships change."`
+}
+
+// UpsertUMLResult identifies the diagrams updated in this call.
+type UpsertUMLResult struct {
+	Message      string   `json:"message"`
+	UpdatedFiles []string `json:"updated_files"`
 }
 
 // FinalizeRequest has no parameters; it checks the complete Git worktree.
@@ -83,6 +99,10 @@ func (h *ToolHandlers) InspectContext(ctx context.Context, req InspectRequest) (
 	if err != nil {
 		return InspectResult{}, err
 	}
+	diagrams, err := h.store.LoadUML(ctx)
+	if err != nil {
+		return InspectResult{}, err
+	}
 	if h.baselineGraph == nil {
 		h.baselineGraph = cloneGraph(current)
 	}
@@ -91,9 +111,16 @@ func (h *ToolHandlers) InspectContext(ctx context.Context, req InspectRequest) (
 		Dependencies:     make([]*graph.FeatureNode, 0),
 		Dependents:       make([]*graph.FeatureNode, 0),
 		StrictInvariants: make(map[string][]string),
+		UseCasePUML:      diagrams.UseCase,
+		ActivityPUML:     diagrams.Activity,
+		ClassPUML:        diagrams.Class,
+	}
+	diagramInstruction := " Read the returned Use Case, Activity, and Class PlantUML diagrams before editing."
+	if graph.IsUMLPlaceholder(diagrams.UseCase) || graph.IsUMLPlaceholder(diagrams.Activity) || graph.IsUMLPlaceholder(diagrams.Class) {
+		diagramInstruction += " One or more diagrams are starter placeholders; scan the repository and replace them with real English diagrams using upsert_uml."
 	}
 	if len(current.Features) == 0 {
-		result.Message = "The feature graph is empty. Scan the repository, identify its initial features, and call upsert_feature for each feature before finalize_check."
+		result.Message = "The feature graph is empty. Scan the repository, identify its initial features, and call upsert_feature for each feature before finalize_check." + diagramInstruction
 		return result, nil
 	}
 	paths := make([]string, 0, len(req.Paths))
@@ -157,11 +184,40 @@ func (h *ToolHandlers) InspectContext(ctx context.Context, req InspectRequest) (
 		addInvariants(result.StrictInvariants, node)
 	}
 	if len(result.DirectOwners) == 0 {
-		result.Message = "No feature owns the requested paths. Scan the relevant code and call upsert_feature to register a feature before finalize_check."
+		result.Message = "No feature owns the requested paths. Scan the relevant code and call upsert_feature to register a feature before finalize_check." + diagramInstruction
 	} else {
-		result.Message = "Read all returned strict invariants and one- or two-hop dependencies and dependents before editing. After editing, call upsert_feature for each changed feature, then finalize_check."
+		result.Message = "Read all returned strict invariants and one- or two-hop dependencies and dependents before editing. After editing, call upsert_feature for each changed feature, update changed diagrams with upsert_uml, then finalize_check." + diagramInstruction
 	}
 	return result, nil
+}
+
+// UpsertUML validates and persists the supplied diagrams after inspection.
+func (h *ToolHandlers) UpsertUML(ctx context.Context, req UpsertUMLRequest) (UpsertUMLResult, error) {
+	if h == nil {
+		return UpsertUMLResult{}, fmt.Errorf("tool handlers are nil")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.baselineGraph == nil {
+		return UpsertUMLResult{}, fmt.Errorf("call inspect_context and read the existing diagrams before calling upsert_uml")
+	}
+	_, err := h.store.UpdateUML(ctx, graph.UMLUpdate{
+		UseCase: req.UseCasePUML, Activity: req.ActivityPUML, Class: req.ClassPUML,
+	})
+	if err != nil {
+		return UpsertUMLResult{}, fmt.Errorf("upsert_uml: %w", err)
+	}
+	updated := make([]string, 0, 3)
+	if req.UseCasePUML != nil {
+		updated = append(updated, ".featguard/01-use-case.puml")
+	}
+	if req.ActivityPUML != nil {
+		updated = append(updated, ".featguard/02-activity.puml")
+	}
+	if req.ClassPUML != nil {
+		updated = append(updated, ".featguard/03-class.puml")
+	}
+	return UpsertUMLResult{Message: "Diagrams persisted. Keep them current with feature, workflow, and architecture changes before finalize_check.", UpdatedFiles: updated}, nil
 }
 
 // UpsertFeature validates paths, persists a complete node, and records its ID.

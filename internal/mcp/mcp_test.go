@@ -35,8 +35,8 @@ func TestFullSessionWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Tools) != 3 {
-		t.Fatalf("registered tools = %d, want 3", len(list.Tools))
+	if len(list.Tools) != 4 {
+		t.Fatalf("registered tools = %d, want 4", len(list.Tools))
 	}
 	assertToolSchema(t, list.Tools)
 
@@ -54,6 +54,9 @@ func TestFullSessionWorkflow(t *testing.T) {
 	}
 	if len(inspected.StrictInvariants) != 3 || len(inspected.StrictInvariants["foundation"]) != 1 {
 		t.Fatalf("strict invariants = %#v", inspected.StrictInvariants)
+	}
+	if !graph.IsUMLPlaceholder(inspected.UseCasePUML) || !graph.IsUMLPlaceholder(inspected.ActivityPUML) || !graph.IsUMLPlaceholder(inspected.ClassPUML) {
+		t.Fatal("inspect_context did not return all starter UML diagrams")
 	}
 
 	writeSource(t, root, "core.go", "package app\n// changed core\n")
@@ -86,6 +89,55 @@ func TestFullSessionWorkflow(t *testing.T) {
 	decodeResult(t, final, &finalized)
 	if !finalized.Synced {
 		t.Fatalf("final result = %#v", finalized)
+	}
+}
+
+func TestUMLToolWorkflow(t *testing.T) {
+	root := testGitRepo(t)
+	server := mustServer(t, root)
+	ctx, client := connectTestClient(t, server)
+	useCase := "@startuml\nactor Developer\nDeveloper --> (Ship feature)\n@enduml\n"
+	beforeInspect := callTool(t, ctx, client, "upsert_uml", map[string]any{"use_case_puml": useCase})
+	if !beforeInspect.IsError || !strings.Contains(toolText(beforeInspect), "inspect_context") {
+		t.Fatalf("upsert_uml before inspection was accepted: %q", toolText(beforeInspect))
+	}
+	inspect := callTool(t, ctx, client, "inspect_context", map[string]any{})
+	if inspect.IsError {
+		t.Fatalf("inspect_context failed: %s", toolText(inspect))
+	}
+	var initial InspectResult
+	decodeResult(t, inspect, &initial)
+	if !strings.Contains(initial.Message, "upsert_uml") || !graph.IsUMLPlaceholder(initial.UseCasePUML) {
+		t.Fatalf("placeholder guidance or content missing: %#v", initial)
+	}
+	invalid := callTool(t, ctx, client, "upsert_uml", map[string]any{
+		"use_case_puml": useCase, "activity_puml": "@startuml\nmissing end",
+	})
+	if !invalid.IsError || !strings.Contains(toolText(invalid), "@enduml") {
+		t.Fatalf("invalid UML was accepted: %q", toolText(invalid))
+	}
+	empty := callTool(t, ctx, client, "upsert_uml", map[string]any{})
+	if !empty.IsError {
+		t.Fatal("empty upsert_uml was accepted")
+	}
+	activity := "@startuml\nstart\n:Ship feature;\nstop\n@enduml\n"
+	upsert := callTool(t, ctx, client, "upsert_uml", map[string]any{"use_case_puml": useCase, "activity_puml": activity})
+	if upsert.IsError {
+		t.Fatalf("upsert_uml failed: %s", toolText(upsert))
+	}
+	var updated UpsertUMLResult
+	decodeResult(t, upsert, &updated)
+	if len(updated.UpdatedFiles) != 2 {
+		t.Fatalf("updated files = %v", updated.UpdatedFiles)
+	}
+	inspect = callTool(t, ctx, client, "inspect_context", map[string]any{})
+	if inspect.IsError {
+		t.Fatalf("reinspection failed: %s", toolText(inspect))
+	}
+	var after InspectResult
+	decodeResult(t, inspect, &after)
+	if after.UseCasePUML != useCase || after.ActivityPUML != activity || !graph.IsUMLPlaceholder(after.ClassPUML) {
+		t.Fatalf("inspect_context did not return updated diagrams: %#v", after)
 	}
 }
 
@@ -128,7 +180,7 @@ func assertToolSchema(t *testing.T, tools []*sdkmcp.Tool) {
 	for _, tool := range tools {
 		byName[tool.Name] = tool
 	}
-	for _, name := range []string{"inspect_context", "upsert_feature", "finalize_check"} {
+	for _, name := range []string{"inspect_context", "upsert_feature", "upsert_uml", "finalize_check"} {
 		if byName[name] == nil || byName[name].Description == "" {
 			t.Fatalf("missing tool description for %q", name)
 		}
@@ -144,6 +196,24 @@ func assertToolSchema(t *testing.T, tools []*sdkmcp.Tool) {
 		if !strings.Contains(string(schema), term) {
 			t.Fatalf("upsert input schema lacks %q: %s", term, schema)
 		}
+	}
+	umlSchema, err := json.Marshal(byName["upsert_uml"].InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, term := range []string{"use_case_puml", "activity_puml", "class_puml", "English", "@startuml"} {
+		if !strings.Contains(string(umlSchema), term) {
+			t.Fatalf("UML input schema lacks %q: %s", term, umlSchema)
+		}
+	}
+	var umlInput struct {
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(umlSchema, &umlInput); err != nil {
+		t.Fatal(err)
+	}
+	if len(umlInput.Required) != 0 {
+		t.Fatalf("UML fields must be optional: %s", umlSchema)
 	}
 }
 

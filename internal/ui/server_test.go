@@ -24,7 +24,11 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("dashboard response: status=%d, content-type=%q", page.Code, page.Header().Get("Content-Type"))
 	}
-	for _, expected := range []string{"vis-network.min.js", "setInterval(refresh, 3000)", "Strict invariants", "feature.dependsOn"} {
+	for _, expected := range []string{
+		"vis-network.min.js", "Feature Graph", "Use Case Diagram", "Activity Diagram", "Class Diagram",
+		"/api/uml", "kroki.io/plantuml/svg/", "www.plantuml.com/plantuml/svg/",
+		"CompressionStream", "View source", "Copy source", "3000", "Strict invariants", "feature.dependsOn",
+	} {
 		if !strings.Contains(page.Body.String(), expected) {
 			t.Errorf("embedded page is missing %q", expected)
 		}
@@ -36,6 +40,10 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".featguard", "graph.json")); err != nil {
 		t.Fatalf("graph was not initialized: %v", err)
+	}
+	uml := fetchUML(t, server.Handler())
+	if !graph.IsUMLPlaceholder(uml.UseCase) || !graph.IsUMLPlaceholder(uml.Activity) || !graph.IsUMLPlaceholder(uml.Class) {
+		t.Fatalf("UML endpoint did not return three starters: %#v", uml)
 	}
 
 	store, err := graph.NewStore(root)
@@ -54,6 +62,14 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 	if len(updated.Features) != 2 || updated.Features["api"].DependsOn[0] != "core" {
 		t.Fatalf("dashboard did not read updated graph: %#v", updated)
 	}
+	useCase := "@startuml\nactor Developer\n@enduml\n"
+	if _, err := store.UpdateUML(context.Background(), graph.UMLUpdate{UseCase: &useCase}); err != nil {
+		t.Fatal(err)
+	}
+	uml = fetchUML(t, server.Handler())
+	if uml.UseCase != useCase || !graph.IsUMLPlaceholder(uml.Activity) {
+		t.Fatalf("UML endpoint did not read live edits: %#v", uml)
+	}
 }
 
 func TestDashboardRoutes(t *testing.T) {
@@ -67,6 +83,7 @@ func TestDashboardRoutes(t *testing.T) {
 		status int
 	}{
 		{http.MethodPost, "/api/graph", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/api/uml", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/missing", http.StatusNotFound},
 	} {
@@ -80,6 +97,23 @@ func TestDashboardRoutes(t *testing.T) {
 	if err := server.Run(context.Background(), 65536); err == nil {
 		t.Fatal("expected invalid port to be rejected")
 	}
+}
+
+func fetchUML(t *testing.T, handler http.Handler) graph.UMLDiagrams {
+	t.Helper()
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/uml", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("UML response: status=%d, content-type=%q", response.Code, response.Header().Get("Content-Type"))
+	}
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("UML response is cacheable: %q", response.Header().Get("Cache-Control"))
+	}
+	var diagrams graph.UMLDiagrams
+	if err := json.NewDecoder(response.Body).Decode(&diagrams); err != nil {
+		t.Fatal(err)
+	}
+	return diagrams
 }
 
 func fetchGraph(t *testing.T, handler http.Handler) graph.FeatureGraph {

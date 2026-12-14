@@ -111,6 +111,9 @@ func (s *Store) loadLocked(ctx context.Context) (*FeatureGraph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if _, err := s.loadUMLLocked(ctx); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		graph := &FeatureGraph{Version: schemaVersion, Features: make(map[string]*FeatureNode)}
@@ -216,38 +219,42 @@ func (s *Store) writeAtomic(graph *FeatureGraph) error {
 		return fmt.Errorf("encode feature graph: %w", err)
 	}
 	data = append(data, '\n')
-	dir := filepath.Dir(s.path)
-	temp, err := os.CreateTemp(dir, ".graph-*.tmp")
+	return writeBytesAtomic(s.path, data, ".graph-*.tmp")
+}
+
+func writeBytesAtomic(path string, data []byte, tempPattern string) error {
+	dir := filepath.Dir(path)
+	temp, err := os.CreateTemp(dir, tempPattern)
 	if err != nil {
-		return fmt.Errorf("create temporary graph: %w", err)
+		return fmt.Errorf("create temporary file: %w", err)
 	}
 	tempPath := temp.Name()
 	defer os.Remove(tempPath)
 	if _, err := temp.Write(data); err != nil {
 		temp.Close()
-		return fmt.Errorf("write temporary graph: %w", err)
+		return fmt.Errorf("write temporary file: %w", err)
 	}
 	if err := temp.Sync(); err != nil {
 		temp.Close()
-		return fmt.Errorf("sync temporary graph: %w", err)
+		return fmt.Errorf("sync temporary file: %w", err)
 	}
 	if err := temp.Close(); err != nil {
-		return fmt.Errorf("close temporary graph: %w", err)
+		return fmt.Errorf("close temporary file: %w", err)
 	}
-	if err := os.Rename(tempPath, s.path); err != nil {
-		return fmt.Errorf("replace feature graph: %w", err)
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("replace file: %w", err)
 	}
 	parent, err := os.Open(dir)
 	if err != nil {
-		return fmt.Errorf("open feature graph directory: %w", err)
+		return fmt.Errorf("open parent directory: %w", err)
 	}
 	syncErr := parent.Sync()
 	closeErr := parent.Close()
 	if syncErr != nil {
-		return fmt.Errorf("sync feature graph directory: %w", syncErr)
+		return fmt.Errorf("sync parent directory: %w", syncErr)
 	}
 	if closeErr != nil {
-		return fmt.Errorf("close feature graph directory: %w", closeErr)
+		return fmt.Errorf("close parent directory: %w", closeErr)
 	}
 	return nil
 }

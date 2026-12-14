@@ -31,7 +31,7 @@ func NewServer(repoRoot string) (*Server, error) {
 	return &Server{store: store}, nil
 }
 
-// Handler exposes the embedded dashboard and a live graph JSON endpoint.
+// Handler exposes the embedded dashboard and live graph and UML JSON endpoints.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -56,6 +56,21 @@ func (s *Server) Handler() http.Handler {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			if err := json.NewEncoder(w).Encode(current); err != nil {
+				return
+			}
+		case "/api/uml":
+			if r.Method != http.MethodGet {
+				methodNotAllowed(w)
+				return
+			}
+			diagrams, err := s.store.LoadUML(r.Context())
+			if err != nil {
+				http.Error(w, fmt.Sprintf("load UML diagrams: %v", err), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			if err := json.NewEncoder(w).Encode(diagrams); err != nil {
 				return
 			}
 		default:
