@@ -1,0 +1,48 @@
+@startuml
+title Feature Guard MCP Server - Automated Coding Workflow
+
+|LLM Agent (Codex)|
+start
+:Receive a developer coding request;
+:Call inspect_context before editing files;
+
+|MCP Server|
+:Load .featguard/graph.json;
+:Capture the graph baseline for this session;
+:Resolve impacted features and dependencies\nwithin one or two graph hops;
+:Return impacted features and strict invariants;
+
+|LLM Agent (Codex)|
+:Read the returned feature context,\ndependencies, and strict invariants;
+:Modify or create source files\nwhile respecting the invariants;
+
+repeat
+  :Call upsert_feature for every changed feature;
+  |MCP Server|
+  :Validate that each declared feature path exists on disk;
+  if (Any declared path is missing?) then (yes)
+    :Return an actionable path validation error;
+    |LLM Agent (Codex)|
+    :Correct paths or create the required files;
+  else (no)
+    :Persist updated graph nodes with a file lock;
+    :Record updated feature IDs for this session;
+    |LLM Agent (Codex)|
+    :Call finalize_check;
+    |MCP Server|
+    :Collect staged and unstaged changes from git diff\nand untracked paths from git status;\nexclude .featguard/graph.json metadata;
+    :Compare changed paths with updated graph nodes;\nreconcile deleted or renamed paths against the baseline;
+    if (Graph drift or unregistered changed paths?) then (yes)
+      :Return an actionable error listing paths\nand graph nodes that need updates;
+      |LLM Agent (Codex)|
+      :Reconcile source files and feature graph entries;
+    else (no)
+      :Return a successful final check;
+    endif
+  endif
+repeat while (Path errors or graph drift remain?) is (yes)
+
+|LLM Agent (Codex)|
+:Complete the coding session;
+stop
+@enduml

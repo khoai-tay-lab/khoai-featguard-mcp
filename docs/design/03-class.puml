@@ -1,0 +1,130 @@
+@startuml
+title Feature Guard MCP Server - Package and Class Design
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "internal/graph" {
+  class FeatureGraph {
+    +Version: int
+    +Features: map[string]*FeatureNode
+    +FindFeature(id string): (*FeatureNode, error)
+    +ValidateReferences(): error
+  }
+
+  class FeatureNode {
+    +ID: string
+    +Name: string
+    +Description: string
+    +Files: []string
+    +DependsOn: []string
+    +Invariants: []string
+  }
+
+  class Store {
+    -path: string
+    -lockPath: string
+    -mu: sync.Mutex
+    +Initialize(ctx context.Context): error
+    +Load(ctx context.Context): (*FeatureGraph, error)
+    +Update(ctx context.Context, change func(*FeatureGraph) error): error
+    -acquireFileLock(ctx context.Context): error
+    -writeAtomic(graph *FeatureGraph): error
+  }
+
+  class QueryEngine {
+    -graph: *FeatureGraph
+    +ImpactedByPaths(paths []string): []*FeatureNode
+    +Dependencies(id string, maxHops int): ([]*FeatureNode, error)
+    +Dependents(id string, maxHops int): ([]*FeatureNode, error)
+    +DependencyClosure(id string): ([]*FeatureNode, error)
+    -traverseBFS(start string, maxHops int, direction string): ([]*FeatureNode, error)
+    -traverseDFS(start string): ([]*FeatureNode, error)
+  }
+}
+
+package "internal/validator" {
+  class PathChecker {
+    -repoRoot: string
+    +ValidateFeatureFiles(files []string): error
+    -resolveWithinRepository(path string): (string, error)
+  }
+
+  class GitValidator {
+    -repoRoot: string
+    +ChangedPaths(ctx context.Context): ([]string, error)
+    +CheckUpdatedFeatures(ctx context.Context, baseline *FeatureGraph, current *FeatureGraph, updatedIDs []string): error
+    -gitStatus(ctx context.Context): ([]string, error)
+    -gitDiff(ctx context.Context): ([]string, error)
+  }
+}
+
+package "internal/mcp" {
+  class Server {
+    -sdkServer: *mcp.Server
+    -handlers: *ToolHandlers
+    +NewServer(repoRoot string): (*Server, error)
+    +InitializeGraph(ctx context.Context): error
+    +RunStdio(ctx context.Context): error
+    -registerTools(): void
+  }
+
+  class ToolHandlers {
+    -store: *Store
+    -pathChecker: *PathChecker
+    -gitValidator: *GitValidator
+    -baselineGraph: *FeatureGraph
+    -updatedFeatureIDs: map[string]struct{}
+    -mu: sync.Mutex
+    +InspectContext(ctx context.Context, req InspectRequest): (InspectResult, error)
+    +UpsertFeature(ctx context.Context, req UpsertRequest): (UpsertResult, error)
+    +FinalizeCheck(ctx context.Context): (FinalizeResult, error)
+  }
+}
+
+FeatureGraph "1" *-- "0..*" FeatureNode : owns by ID
+FeatureNode "0..*" --> "0..*" FeatureNode : DependsOn IDs
+Store --> FeatureGraph : loads and persists
+QueryEngine --> FeatureGraph : traverses
+ToolHandlers --> Store : reads and updates
+ToolHandlers --> QueryEngine : creates for inspection
+ToolHandlers --> PathChecker : validates before upsert
+ToolHandlers --> GitValidator : checks before completion
+Server *-- ToolHandlers : registers tool methods
+GitValidator --> FeatureGraph : compares changed paths
+
+note right of Store
+  Protect read-modify-write transactions with
+  a process mutex and an advisory lock file.
+  Write JSON to a temporary file, sync it,
+  atomically rename it to graph.json, then
+  sync the parent directory.
+end note
+
+note right of QueryEngine
+  Use bounded breadth-first traversal for one or
+  two dependency hops. Use depth-first traversal
+  for the complete dependency closure.
+  FeatureGraph validates references and cycles.
+end note
+
+note bottom of PathChecker
+  Resolve repository-relative paths, reject
+  paths outside the repository, and require
+  each declared feature file to exist.
+end note
+
+note bottom of GitValidator
+  Parse NUL-delimited Git output, including
+  staged, unstaged, renamed, and untracked paths.
+  Exclude .featguard/graph.json metadata.
+  Report paths without a reconciled feature
+  among nodes updated during this session.
+  For deletes and renames, require the former
+  owner to be updated and its old path removed.
+end note
+
+note bottom of Server
+  Serve inspect_context, upsert_feature, and
+  finalize_check over MCP stdio transport.
+end note
+@enduml

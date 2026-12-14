@@ -1,0 +1,26 @@
+@startuml
+title Feature Guard MCP Server - Use Cases
+left to right direction
+skinparam packageStyle rectangle
+
+actor Developer as Developer
+actor "LLM Agent (Codex)" as Agent
+
+rectangle "MCP Server" {
+  usecase "Initialize Feature Graph" as Initialize
+  usecase "Inspect Impact & Invariants\n(inspect_context)" as Inspect
+  usecase "Register or Update Feature\n(upsert_feature)" as Upsert
+  usecase "Verify Changes Against Git Diff\n(finalize_check)" as Finalize
+  usecase "Validate Feature Paths" as ValidatePaths
+  usecase "Compare Git Changes with Updated Graph Nodes" as CompareChanges
+}
+
+Developer --> Agent : coding request
+Developer --> Initialize : initialize repository graph
+Agent --> Inspect : before editing
+Agent --> Upsert : after editing
+Agent --> Finalize : before completion
+
+Upsert ..> ValidatePaths : <<include>>
+Finalize ..> CompareChanges : <<include>>
+@enduml
