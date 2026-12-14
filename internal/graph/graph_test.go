@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -247,10 +246,11 @@ func TestStoreConcurrentUpdatesAndLockCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
+	locked, err := tryLockFile(lock)
+	if err != nil || !locked {
+		t.Fatalf("acquire test lock: locked=%v, err=%v", locked, err)
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer unlockFile(lock)
 	timed, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer cancel()
 	if _, err := second.Load(timed); !errors.Is(err, context.DeadlineExceeded) {

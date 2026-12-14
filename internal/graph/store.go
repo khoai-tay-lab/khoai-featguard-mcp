@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -180,13 +179,13 @@ func (s *Store) acquireFileLock(ctx context.Context) (*os.File, error) {
 			file.Close()
 			return nil, err
 		}
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return file, nil
-		}
-		if err != syscall.EWOULDBLOCK && err != syscall.EAGAIN && err != syscall.EINTR {
+		locked, err := tryLockFile(file)
+		if err != nil {
 			file.Close()
 			return nil, fmt.Errorf("acquire feature graph lock: %w", err)
+		}
+		if locked {
+			return file, nil
 		}
 		timer := time.NewTimer(10 * time.Millisecond)
 		select {
@@ -200,7 +199,7 @@ func (s *Store) acquireFileLock(ctx context.Context) (*os.File, error) {
 }
 
 func releaseFileLock(file *os.File) error {
-	unlockErr := syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+	unlockErr := unlockFile(file)
 	closeErr := file.Close()
 	if unlockErr != nil {
 		unlockErr = fmt.Errorf("release feature graph lock: %w", unlockErr)
