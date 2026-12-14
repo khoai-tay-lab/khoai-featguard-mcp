@@ -29,7 +29,7 @@
     .banner { position: absolute; z-index: 10; top: 1rem; left: 1rem; right: 1rem; padding: .8rem 1rem; border: 1px solid #e8a5a9; border-radius: .5rem; background: #fff2f2; box-shadow: 0 4px 16px #18253b1a; color: #98232b; overflow-wrap: anywhere; }
     .empty { position: absolute; inset: 0; display: grid; place-content: center; padding: 2rem; text-align: center; color: #52647d; pointer-events: none; }
     .empty strong { color: #18253b; font-size: 1.1rem; }
-    aside { min-height: 0; overflow-y: auto; background: #fff; border-left: 1px solid #dce3ed; padding: 1.35rem 1.5rem 2rem; }
+    aside { min-width: 0; min-height: 0; overflow-y: auto; background: #fff; border-left: 1px solid #dce3ed; padding: 1.35rem 1.5rem 2rem; }
     aside h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
     aside .hint { color: #52647d; margin: .5rem 0 0; }
     .field { margin-top: 1.25rem; }
@@ -146,8 +146,8 @@
       let selectedID = null;
       let lastGraph = "";
       let graphRefreshing = false;
+      let topologyKey = null;
       let initialFitDone = false;
-      let initialFitScheduled = false;
       const umlRefreshing = new Set();
       let activitySources = {};
       let activitySlugs = [];
@@ -181,20 +181,9 @@
           network = new vis.Network(byId("network"), { nodes, edges }, {
             autoResize: true,
             nodes: { shape: "box", margin: 12, borderWidth: 1.5, color: { background: "#eef5ff", border: "#5390d4", highlight: { background: "#dcecff", border: "#1e64af" } }, font: { color: "#183a62", size: 15 }, widthConstraint: { maximum: 190 } },
-            edges: { arrows: { to: { enabled: true, scaleFactor: .8 } }, color: { color: "#8194ad", highlight: "#2f6cb2" }, smooth: { type: "dynamic" } },
-            interaction: { hover: true, navigationButtons: true, keyboard: true },
-            physics: {
-              solver: "barnesHut",
-              barnesHut: {
-                gravitationalConstant: -9500,
-                centralGravity: 0.15,
-                springLength: 230,
-                springConstant: 0.03,
-                damping: 0.25,
-                avoidOverlap: 1
-              },
-              stabilization: { iterations: 150, fit: false }
-            }
+            edges: { arrows: { to: { enabled: true, scaleFactor: .8 } }, color: { color: "#8194ad", highlight: "#2f6cb2" }, smooth: { type: "cubicBezier", forceDirection: "horizontal", roundness: .25 } },
+            interaction: { hover: true, navigationButtons: true, keyboard: true, dragNodes: true, dragView: false, zoomView: true },
+            physics: { enabled: false }
           });
           network.on("click", event => {
             if (event.nodes.length) {
@@ -211,7 +200,6 @@
 
       fitButton.addEventListener("click", () => {
         if (!network) return;
-        initialFitDone = true;
         network.fit({ animation: true });
       });
 
@@ -257,10 +245,38 @@
         renderList("invariants", feature.invariants);
       }
 
-      function fitInitial() {
-        if (initialFitDone) return;
-        initialFitDone = true;
-        network.fit();
+      // Assign stable columns by dependency depth. Cycles are allowed in the graph;
+      // a back edge ends the current depth walk instead of starting a simulation.
+      function graphPositions(features) {
+        const depth = new Map();
+        const visiting = new Set();
+        function rank(id) {
+          if (depth.has(id)) return depth.get(id);
+          if (visiting.has(id)) return 0;
+          visiting.add(id);
+          let value = 0;
+          for (const dependency of [...(features.get(id).dependsOn || [])].sort()) {
+            if (features.has(dependency)) value = Math.max(value, rank(dependency) + 1);
+          }
+          visiting.delete(id);
+          depth.set(id, value);
+          return value;
+        }
+        const columns = new Map();
+        for (const id of [...features.keys()].sort()) {
+          const column = rank(id);
+          if (!columns.has(column)) columns.set(column, []);
+          columns.get(column).push(id);
+        }
+        const positions = new Map();
+        for (const [column, ids] of columns) {
+          ids.sort();
+          ids.forEach((id, index) => positions.set(id, {
+            x: column * 300,
+            y: (index - (ids.length - 1) / 2) * 150
+          }));
+        }
+        return positions;
       }
 
       function renderGraph(graph) {
@@ -275,16 +291,24 @@
         }
         const nextNodeIDs = new Set(nextNodes.map(node => node.id));
         const nextEdgeIDs = new Set(nextEdges.map(edge => edge.id));
-        if (nextNodes.length && !initialFitScheduled) {
-          initialFitScheduled = true;
-          network.once("stabilized", fitInitial);
-          setTimeout(fitInitial, 500);
+        const nextTopologyKey = JSON.stringify([
+          [...nextNodeIDs].sort(), [...nextEdgeIDs].sort()
+        ]);
+        const topologyChanged = nextTopologyKey !== topologyKey;
+        topologyKey = nextTopologyKey;
+        if (topologyChanged) {
+          const positions = graphPositions(graphFeatures);
+          for (const node of nextNodes) Object.assign(node, positions.get(node.id));
         }
         edges.remove(edges.getIds().filter(id => !nextEdgeIDs.has(id)));
         nodes.remove(nodes.getIds().filter(id => !nextNodeIDs.has(id)));
-        nodes.update(nextNodes.filter(node => nodes.get(node.id)?.label !== node.label));
+        nodes.update(nextNodes.filter(node => topologyChanged || nodes.get(node.id)?.label !== node.label));
         edges.update(nextEdges.filter(edge => !edges.get(edge.id)));
-        if (graphFeatures.has(selectedID)) network.selectNodes([selectedID]);
+        if (topologyChanged && graphFeatures.has(selectedID)) network.selectNodes([selectedID]);
+        if (!initialFitDone && nextNodes.length) {
+          initialFitDone = true;
+          network.fit({ animation: false });
+        }
         renderDetails();
         const empty = byId("empty");
         empty.hidden = graphFeatures.size > 0;

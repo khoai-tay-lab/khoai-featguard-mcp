@@ -8,6 +8,7 @@ start
 :Fetch graph or UML with no-store cache;
 if (Feature Graph tab?) then (yes)
   :Draw interactive nodes and dependency edges;
+  :Stabilize the initial layout and disable graph physics;
   :Select feature to inspect files and invariants;
 else (no)
   :Select Use Case, Class, or Activity tab;
