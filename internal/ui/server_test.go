@@ -27,7 +27,7 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 	for _, expected := range []string{
 		"vis-network.min.js", "Feature Graph", "Use Case Diagram", "Activity Diagram", "Class Diagram",
 		"/api/uml", "kroki.io/plantuml/svg/", "www.plantuml.com/plantuml/svg/",
-		"CompressionStream", "View source", "Copy source", "3000", "Strict invariants", "feature.dependsOn",
+		"CompressionStream", "View source", "Copy source", "activity-select", "activity-prev", "activity-next", "3000", "Strict invariants", "feature.dependsOn",
 	} {
 		if !strings.Contains(page.Body.String(), expected) {
 			t.Errorf("embedded page is missing %q", expected)
@@ -42,8 +42,8 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 		t.Fatalf("graph was not initialized: %v", err)
 	}
 	uml := fetchUML(t, server.Handler())
-	if !graph.IsUMLPlaceholder(uml.UseCase) || !graph.IsUMLPlaceholder(uml.Activity) || !graph.IsUMLPlaceholder(uml.Class) {
-		t.Fatalf("UML endpoint did not return three starters: %#v", uml)
+	if !graph.IsUMLPlaceholder(uml.UseCase) || !graph.IsUMLPlaceholder(uml.Class) || len(uml.Activities) != 0 {
+		t.Fatalf("UML endpoint did not return two starters and an empty activity map: %#v", uml)
 	}
 
 	store, err := graph.NewStore(root)
@@ -63,11 +63,12 @@ func TestDashboardServesEmbeddedPageAndLiveGraph(t *testing.T) {
 		t.Fatalf("dashboard did not read updated graph: %#v", updated)
 	}
 	useCase := "@startuml\nactor Developer\n@enduml\n"
-	if _, err := store.UpdateUML(context.Background(), graph.UMLUpdate{UseCase: &useCase}); err != nil {
+	activity := "@startuml\nstart\n:Query RAG;\nstop\n@enduml\n"
+	if _, err := store.UpdateUML(context.Background(), graph.UMLUpdate{UseCase: &useCase, Activities: map[string]string{"query-rag": activity}}); err != nil {
 		t.Fatal(err)
 	}
 	uml = fetchUML(t, server.Handler())
-	if uml.UseCase != useCase || !graph.IsUMLPlaceholder(uml.Activity) {
+	if uml.UseCase != useCase || uml.Activities["query-rag"] != activity || !graph.IsUMLPlaceholder(uml.Class) {
 		t.Fatalf("UML endpoint did not read live edits: %#v", uml)
 	}
 }

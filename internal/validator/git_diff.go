@@ -155,6 +155,9 @@ func (v *GitValidator) ownersByPath(g *graph.FeatureGraph) (map[string][]string,
 }
 
 func isGraphMetadata(path string) bool {
+	if strings.HasPrefix(path, ".featguard/activities/") && strings.HasSuffix(path, ".puml") && !strings.Contains(strings.TrimPrefix(path, ".featguard/activities/"), "/") {
+		return true
+	}
 	switch path {
 	case ".featguard/graph.json", ".featguard/graph.lock",
 		".featguard/01-use-case.puml", ".featguard/02-activity.puml", ".featguard/03-class.puml":

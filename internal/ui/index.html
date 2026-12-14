@@ -40,9 +40,13 @@
     .field code { font-size: .9em; }
     .muted { color: #718097; }
     .uml-view { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
-    .uml-toolbar { display: flex; align-items: center; gap: .6rem; padding: .65rem 1rem; background: #fff; border-bottom: 1px solid #dce3ed; }
-    .uml-toolbar h2 { margin: 0 auto 0 0; font-size: 1rem; }
+    .uml-toolbar { display: flex; align-items: center; gap: .6rem; min-width: 0; padding: .65rem 1rem; overflow-x: auto; white-space: nowrap; background: #fff; border-bottom: 1px solid #dce3ed; }
+    .uml-toolbar h2 { flex: none; margin: 0 auto 0 0; font-size: 1rem; }
     .uml-toolbar code { margin-right: .4rem; color: #52647d; font-size: .8rem; }
+    .activity-controls { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+    .activity-controls label { color: #52647d; font-size: .8rem; white-space: nowrap; }
+    .activity-controls select { max-width: 220px; min-width: 120px; padding: .4rem; border: 1px solid #cdd8e8; border-radius: .5rem; background: #fff; color: #18253b; font: inherit; }
+    .activity-controls button { padding: .4rem .55rem; }
     .uml-viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #f4f8fd; }
     .uml-panel { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; overflow: auto; padding: 1rem; }
     .uml-panel img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -57,6 +61,8 @@
       .canvas-wrap { height: 100%; }
       aside { border-left: 0; border-top: 1px solid #dce3ed; }
       .uml-toolbar code { display: none; }
+      .activity-controls label { display: none; }
+      .activity-controls select { min-width: 90px; max-width: 35vw; }
     }
   </style>
 </head>
@@ -97,6 +103,12 @@
       <div class="uml-toolbar">
         <h2 id="uml-title">Use Case Diagram</h2>
         <code id="uml-file">.featguard/01-use-case.puml</code>
+        <div class="activity-controls" id="activity-controls" hidden>
+          <label for="activity-select">Use case</label>
+          <button id="activity-prev" type="button" aria-label="Previous activity diagram">Previous</button>
+          <select id="activity-select" aria-label="Activity diagram"></select>
+          <button id="activity-next" type="button" aria-label="Next activity diagram">Next</button>
+        </div>
         <button id="source-toggle" type="button">View source</button>
         <button id="copy-source" type="button" hidden>Copy source</button>
       </div>
@@ -122,7 +134,7 @@
       const tabs = [...document.querySelectorAll("[data-view]")];
       const umlInfo = {
         use_case: { title: "Use Case Diagram", file: ".featguard/01-use-case.puml" },
-        activity: { title: "Activity Diagram", file: ".featguard/02-activity.puml" },
+        activity: { title: "Activity Diagram", file: ".featguard/activities/" },
         class: { title: "Class Diagram", file: ".featguard/03-class.puml" }
       };
       const panels = Object.fromEntries(Object.keys(umlInfo).map(key => {
@@ -137,6 +149,9 @@
       let initialFitDone = false;
       let initialFitScheduled = false;
       const umlRefreshing = new Set();
+      let activitySources = {};
+      let activitySlugs = [];
+      let selectedActivitySlug = null;
 
       function showError(message, view = activeView) {
         const banner = view === "graph" ? graphError : umlError;
@@ -334,8 +349,10 @@
         const panel = panels[key];
         const generation = ++panel.generation;
         panel.text = text;
+        panel.slug = key === "activity" ? selectedActivitySlug : null;
         panel.source.textContent = text;
         panel.loadingNow = true;
+        panel.loading.textContent = "Loading diagram…";
         syncPanelVisibility(panel);
         try {
           const urls = await diagramURLs(text);
@@ -376,15 +393,71 @@
           const response = await fetch("/api/uml", { cache: "no-store" });
           if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
           const diagrams = await response.json();
-          const text = diagrams[key];
+          let text;
+          if (key === "activity") {
+            updateActivitySelector(diagrams.activities || {});
+            text = selectedActivitySlug ? activitySources[selectedActivitySlug] : null;
+            if (text === null) {
+              showEmptyActivities();
+              clearError("uml");
+              if (activeView === key) statusText.textContent = "No Activity diagrams yet";
+              return;
+            }
+            byId("uml-file").textContent = `.featguard/activities/${selectedActivitySlug}.puml`;
+          } else {
+            text = diagrams[key];
+          }
           if (typeof text !== "string") throw new Error(`Missing ${key} diagram in /api/uml`);
-          if (text !== panels[key].text) await renderUML(key, text);
+          if (text !== panels[key].text || (key === "activity" && selectedActivitySlug !== panels[key].slug)) await renderUML(key, text);
           if (activeView === key && umlError.hidden) statusText.textContent = `${umlInfo[key].title} · Refreshes every 3 seconds`;
         } catch (error) {
           if (activeView === key) showError(`Could not load UML: ${error.message}`, "uml");
         } finally {
           umlRefreshing.delete(key);
         }
+      }
+
+      function updateActivitySelector(activities) {
+        activitySources = activities;
+        const nextSlugs = Object.keys(activities).sort();
+        if (nextSlugs.join("\u0000") !== activitySlugs.join("\u0000")) {
+          activitySlugs = nextSlugs;
+          const select = byId("activity-select");
+          select.replaceChildren(...activitySlugs.map(slug => {
+            const option = document.createElement("option");
+            option.value = slug;
+            option.textContent = slug;
+            return option;
+          }));
+        }
+        if (!activitySlugs.includes(selectedActivitySlug)) selectedActivitySlug = activitySlugs[0] || null;
+        byId("activity-select").value = selectedActivitySlug || "";
+        const empty = activitySlugs.length === 0;
+        byId("activity-select").disabled = empty;
+        byId("activity-prev").disabled = empty;
+        byId("activity-next").disabled = empty;
+        byId("source-toggle").disabled = empty;
+        byId("copy-source").disabled = empty;
+      }
+
+      function showEmptyActivities() {
+        const panel = panels.activity;
+        panel.generation++;
+        panel.text = null;
+        panel.slug = null;
+        panel.sourceOpen = false;
+        panel.loadingNow = true;
+        panel.loading.textContent = "No Activity diagrams yet. Add one per use case with upsert_uml.";
+        byId("uml-file").textContent = ".featguard/activities/";
+        syncPanelVisibility(panel);
+      }
+
+      function chooseActivity(slug) {
+        if (!Object.prototype.hasOwnProperty.call(activitySources, slug)) return;
+        selectedActivitySlug = slug;
+        byId("activity-select").value = slug;
+        byId("uml-file").textContent = `.featguard/activities/${slug}.puml`;
+        if (panels.activity.text !== activitySources[slug] || panels.activity.slug !== slug) renderUML("activity", activitySources[slug]);
       }
 
       function activateView(key) {
@@ -407,6 +480,9 @@
         }
         byId("uml-title").textContent = umlInfo[key].title;
         byId("uml-file").textContent = umlInfo[key].file;
+        byId("activity-controls").hidden = key !== "activity";
+        byId("source-toggle").disabled = key === "activity" && activitySlugs.length === 0;
+        byId("copy-source").disabled = key === "activity" && activitySlugs.length === 0;
         syncPanelVisibility(panels[key]);
         statusText.textContent = `Loading ${umlInfo[key].title}…`;
         if (!umlError.hidden) showError(umlError.textContent, "uml");
@@ -414,6 +490,14 @@
       }
 
       for (const tab of tabs) tab.addEventListener("click", () => activateView(tab.dataset.view));
+      byId("activity-select").addEventListener("change", event => chooseActivity(event.target.value));
+      function stepActivity(offset) {
+        if (!activitySlugs.length) return;
+        const next = (activitySlugs.indexOf(selectedActivitySlug) + offset + activitySlugs.length) % activitySlugs.length;
+        chooseActivity(activitySlugs[next]);
+      }
+      byId("activity-prev").addEventListener("click", () => stepActivity(-1));
+      byId("activity-next").addEventListener("click", () => stepActivity(1));
       byId("source-toggle").addEventListener("click", () => {
         const panel = panels[activeView];
         if (!panel) return;

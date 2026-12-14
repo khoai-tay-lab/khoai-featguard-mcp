@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestUMLInitializesOnGraphLoadAndPreservesEdits(t *testing.T) {
+func TestUMLInitializesAndMigratesLegacyActivity(t *testing.T) {
 	root := t.TempDir()
 	store := mustStore(t, root)
 	if _, err := store.Load(context.Background()); err != nil {
@@ -19,37 +19,52 @@ func TestUMLInitializesOnGraphLoadAndPreservesEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []struct {
-		name string
-		text string
-	}{
-		{"01-use-case.puml", diagrams.UseCase},
-		{"02-activity.puml", diagrams.Activity},
-		{"03-class.puml", diagrams.Class},
+	for _, item := range []struct{ name, text string }{
+		{useCaseFile, diagrams.UseCase}, {classFile, diagrams.Class},
 	} {
 		if err := ValidateUML(item.text); err != nil || !IsUMLPlaceholder(item.text) {
-			t.Errorf("starter %s is invalid or not marked: %v", item.name, err)
+			t.Errorf("starter %s invalid or unmarked: %v", item.name, err)
 		}
 		data, err := os.ReadFile(filepath.Join(root, ".featguard", item.name))
 		if err != nil || string(data) != item.text {
 			t.Errorf("starter %s differs from disk: %v", item.name, err)
 		}
 	}
+	if len(diagrams.Activities) != 0 {
+		t.Fatalf("new repository should have no per-use-case activities: %v", diagrams.Activities)
+	}
+	if info, err := os.Stat(filepath.Join(root, ".featguard", "activities")); err != nil || !info.IsDir() {
+		t.Fatalf("activities directory missing: %v", err)
+	}
 
-	custom := "@startuml\nactor Developer\nDeveloper --> (Ship feature)\n@enduml\n"
-	if err := os.WriteFile(filepath.Join(root, ".featguard", "01-use-case.puml"), []byte(custom), 0600); err != nil {
+	legacy := "@startuml\nstart\n:Existing workflow;\nstop\n@enduml\n"
+	legacyPath := filepath.Join(root, ".featguard", legacyActivityFile)
+	if err := os.WriteFile(legacyPath, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
+	}
+	diagrams, err = store.LoadUML(context.Background())
+	if err != nil || diagrams.Activities["legacy-workflow"] != legacy {
+		t.Fatalf("legacy activity was not migrated: %#v, %v", diagrams, err)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy path was not removed: %v", err)
 	}
 	if _, err := store.Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(legacyPath, []byte("@startuml\n' FEATGUARD_PLACEHOLDER\n@enduml\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	diagrams, err = store.LoadUML(context.Background())
-	if err != nil || diagrams.UseCase != custom {
-		t.Fatalf("existing diagram was overwritten: %q, %v", diagrams.UseCase, err)
+	if err != nil || len(diagrams.Activities) != 1 {
+		t.Fatalf("legacy placeholder created an activity: %#v, %v", diagrams.Activities, err)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy placeholder path was not removed: %v", err)
 	}
 }
 
-func TestUMLUpdateValidationAndAtomicFiles(t *testing.T) {
+func TestUMLUpdateValidationAtomicFilesAndDeletion(t *testing.T) {
 	root := t.TempDir()
 	store := mustStore(t, root)
 	before, err := store.LoadUML(context.Background())
@@ -58,28 +73,43 @@ func TestUMLUpdateValidationAndAtomicFiles(t *testing.T) {
 	}
 	valid := "@startuml\nstart\n:Complete request;\nstop\n@enduml\n"
 	invalid := "@startuml\nmissing end\n"
-	if _, err := store.UpdateUML(context.Background(), UMLUpdate{UseCase: &valid, Class: &invalid}); err == nil {
+	if _, err := store.UpdateUML(context.Background(), UMLUpdate{UseCase: &valid, Activities: map[string]string{"Query RAG": invalid}}); err == nil {
 		t.Fatal("invalid diagram was accepted")
 	}
 	after, err := store.LoadUML(context.Background())
-	if err != nil || after != before {
+	if err != nil || after.UseCase != before.UseCase || len(after.Activities) != 0 {
 		t.Fatalf("failed update changed diagrams: %#v, %v", after, err)
 	}
-	if _, err := store.UpdateUML(context.Background(), UMLUpdate{}); err == nil {
-		t.Fatal("empty update was accepted")
+	for _, update := range []UMLUpdate{
+		{}, {Activities: map[string]string{"../escape": valid}},
+		{Activities: map[string]string{"Query RAG": valid, "query-rag": valid}},
+		{Activities: map[string]string{"query-rag": valid}, DeleteActivities: []string{"query-rag"}},
+		{DeleteActivities: []string{"missing"}},
+	} {
+		if _, err := store.UpdateUML(context.Background(), update); err == nil {
+			t.Errorf("invalid update accepted: %#v", update)
+		}
 	}
-	after, err = store.UpdateUML(context.Background(), UMLUpdate{Activity: &valid})
+	after, err = store.UpdateUML(context.Background(), UMLUpdate{Activities: map[string]string{"Query RAG": valid}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Activity != valid || after.UseCase != before.UseCase || after.Class != before.Class {
-		t.Fatalf("partial update did not preserve other diagrams: %#v", after)
+	if after.Activities["query-rag"] != valid || after.UseCase != before.UseCase || after.Class != before.Class {
+		t.Fatalf("partial update changed unrelated diagrams: %#v", after)
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".featguard", "02-activity.puml"))
+	activityPath := filepath.Join(root, ".featguard", "activities", "query-rag.puml")
+	data, err := os.ReadFile(activityPath)
 	if err != nil || string(data) != valid {
 		t.Fatalf("activity file does not match update: %q, %v", data, err)
 	}
-	leftovers, err := filepath.Glob(filepath.Join(root, ".featguard", ".uml-*.tmp"))
+	after, err = store.UpdateUML(context.Background(), UMLUpdate{DeleteActivities: []string{"Query RAG"}})
+	if err != nil || len(after.Activities) != 0 {
+		t.Fatalf("activity deletion failed: %#v, %v", after, err)
+	}
+	if _, err := os.Stat(activityPath); !os.IsNotExist(err) {
+		t.Fatalf("deleted activity still exists: %v", err)
+	}
+	leftovers, err := filepath.Glob(filepath.Join(root, ".featguard", "activities", ".uml-*.tmp"))
 	if err != nil || len(leftovers) != 0 {
 		t.Fatalf("temporary UML files remain: %v, %v", leftovers, err)
 	}
@@ -88,47 +118,55 @@ func TestUMLUpdateValidationAndAtomicFiles(t *testing.T) {
 func TestUMLConcurrentStoresShareLock(t *testing.T) {
 	root := t.TempDir()
 	first, second := mustStore(t, root), mustStore(t, root)
-	useCase := "@startuml\nactor Developer\n@enduml\n"
-	activity := "@startuml\nstart\nstop\n@enduml\n"
+	one := "@startuml\nstart\n:Generate response;\nstop\n@enduml\n"
+	two := "@startuml\nstart\n:Query RAG;\nstop\n@enduml\n"
 	var wg sync.WaitGroup
 	var firstErr, secondErr error
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_, firstErr = first.UpdateUML(context.Background(), UMLUpdate{UseCase: &useCase})
+		_, firstErr = first.UpdateUML(context.Background(), UMLUpdate{Activities: map[string]string{"generate-response": one}})
 	}()
 	go func() {
 		defer wg.Done()
-		_, secondErr = second.UpdateUML(context.Background(), UMLUpdate{Activity: &activity})
+		_, secondErr = second.UpdateUML(context.Background(), UMLUpdate{Activities: map[string]string{"query-rag": two}})
 	}()
 	wg.Wait()
 	if firstErr != nil || secondErr != nil {
 		t.Fatalf("concurrent updates failed: %v, %v", firstErr, secondErr)
 	}
 	final, err := first.LoadUML(context.Background())
-	if err != nil || final.UseCase != useCase || final.Activity != activity {
+	if err != nil || final.Activities["generate-response"] != one || final.Activities["query-rag"] != two {
 		t.Fatalf("concurrent updates were lost: %#v, %v", final, err)
 	}
 }
 
-func TestValidateUMLBoundaries(t *testing.T) {
-	for _, source := range []string{
-		"", "class A", "@startuml\nclass A", "class A\n@enduml",
-		"@startuml\n@enduml\nclass A", "@startuml\n@startuml\n@enduml", "@startuml\n@enduml\n@enduml",
+func TestActivitySlugAndUMLBoundaries(t *testing.T) {
+	for _, item := range []struct{ raw, want string }{
+		{"Query RAG", "query-rag"}, {"generate_response", "generate-response"},
+		{" generate--response ", "generate-response"}, {"Query RAG 2", "query-rag-2"},
 	} {
+		got, err := NormalizeActivitySlug(item.raw)
+		if err != nil || got != item.want {
+			t.Errorf("NormalizeActivitySlug(%q) = %q, %v", item.raw, got, err)
+		}
+	}
+	for _, raw := range []string{"", "../escape", "nested/path", `nested\path`, "foo.puml", "résumé"} {
+		if _, err := NormalizeActivitySlug(raw); err == nil {
+			t.Errorf("unsafe slug %q accepted", raw)
+		}
+	}
+	for _, source := range []string{"", "class A", "@startuml\nclass A", "class A\n@enduml", "@startuml\n@startuml\n@enduml"} {
 		if err := ValidateUML(source); err == nil {
 			t.Errorf("invalid PlantUML accepted: %q", source)
 		}
 	}
-	for _, source := range []string{
-		"@startuml\nclass A\n@enduml\n",
-		"\n  @startuml Example  \r\nclass A\r\n  @enduml  \r\n",
-	} {
+	for _, source := range []string{"@startuml\nclass A\n@enduml\n", "\n  @startuml Example  \r\nclass A\r\n  @enduml  \r\n"} {
 		if err := ValidateUML(source); err != nil {
 			t.Errorf("valid PlantUML rejected: %q: %v", source, err)
 		}
 	}
-	if !strings.Contains(umlFiles[0].starter, placeholderMarker) {
+	if !strings.Contains(useCaseStarter, placeholderMarker) || !strings.Contains(classStarter, placeholderMarker) {
 		t.Fatal("starter marker is missing")
 	}
 }

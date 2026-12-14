@@ -55,8 +55,8 @@ func TestFullSessionWorkflow(t *testing.T) {
 	if len(inspected.StrictInvariants) != 3 || len(inspected.StrictInvariants["foundation"]) != 1 {
 		t.Fatalf("strict invariants = %#v", inspected.StrictInvariants)
 	}
-	if !graph.IsUMLPlaceholder(inspected.UseCasePUML) || !graph.IsUMLPlaceholder(inspected.ActivityPUML) || !graph.IsUMLPlaceholder(inspected.ClassPUML) {
-		t.Fatal("inspect_context did not return all starter UML diagrams")
+	if !graph.IsUMLPlaceholder(inspected.UseCasePUML) || !graph.IsUMLPlaceholder(inspected.ClassPUML) || len(inspected.ActivitySlugs) != 0 {
+		t.Fatal("inspect_context did not return the system-wide starters and empty activity list")
 	}
 
 	writeSource(t, root, "core.go", "package app\n// changed core\n")
@@ -80,6 +80,15 @@ func TestFullSessionWorkflow(t *testing.T) {
 	})
 	if upsertHelper.IsError {
 		t.Fatalf("fixing graph drift failed: %s", toolText(upsertHelper))
+	}
+	umlRequired := callTool(t, ctx, client, "finalize_check", map[string]any{})
+	if !umlRequired.IsError || !strings.Contains(toolText(umlRequired), "upsert_uml") {
+		t.Fatalf("finalize_check accepted unsynchronized UML: %q", toolText(umlRequired))
+	}
+	activity := "@startuml\nstart\n:Change core and helper;\nstop\n@enduml\n"
+	umlUpdate := callTool(t, ctx, client, "upsert_uml", map[string]any{"activities": map[string]string{"Update Core": activity}})
+	if umlUpdate.IsError {
+		t.Fatalf("upsert_uml failed: %s", toolText(umlUpdate))
 	}
 	final := callTool(t, ctx, client, "finalize_check", map[string]any{})
 	if final.IsError {
@@ -111,7 +120,7 @@ func TestUMLToolWorkflow(t *testing.T) {
 		t.Fatalf("placeholder guidance or content missing: %#v", initial)
 	}
 	invalid := callTool(t, ctx, client, "upsert_uml", map[string]any{
-		"use_case_puml": useCase, "activity_puml": "@startuml\nmissing end",
+		"use_case_puml": useCase, "activities": map[string]string{"Ship Feature": "@startuml\nmissing end"},
 	})
 	if !invalid.IsError || !strings.Contains(toolText(invalid), "@enduml") {
 		t.Fatalf("invalid UML was accepted: %q", toolText(invalid))
@@ -121,7 +130,7 @@ func TestUMLToolWorkflow(t *testing.T) {
 		t.Fatal("empty upsert_uml was accepted")
 	}
 	activity := "@startuml\nstart\n:Ship feature;\nstop\n@enduml\n"
-	upsert := callTool(t, ctx, client, "upsert_uml", map[string]any{"use_case_puml": useCase, "activity_puml": activity})
+	upsert := callTool(t, ctx, client, "upsert_uml", map[string]any{"use_case_puml": useCase, "activities": map[string]string{"Ship Feature": activity}})
 	if upsert.IsError {
 		t.Fatalf("upsert_uml failed: %s", toolText(upsert))
 	}
@@ -136,8 +145,50 @@ func TestUMLToolWorkflow(t *testing.T) {
 	}
 	var after InspectResult
 	decodeResult(t, inspect, &after)
-	if after.UseCasePUML != useCase || after.ActivityPUML != activity || !graph.IsUMLPlaceholder(after.ClassPUML) {
+	if after.UseCasePUML != useCase || after.Activities["ship-feature"] != activity || !graph.IsUMLPlaceholder(after.ClassPUML) || len(after.ActivitySlugs) != 1 || after.ActivitySlugs[0] != "ship-feature" {
 		t.Fatalf("inspect_context did not return updated diagrams: %#v", after)
+	}
+	remove := callTool(t, ctx, client, "upsert_uml", map[string]any{"delete_activities": []string{"ship-feature"}})
+	if remove.IsError {
+		t.Fatalf("delete_activities failed: %s", toolText(remove))
+	}
+}
+
+func TestInspectSelectsRelevantActivitiesOverFive(t *testing.T) {
+	root := testGitRepo(t)
+	writeSource(t, root, "query_rag.go", "package app\n")
+	server := mustServer(t, root)
+	if err := server.handlers.store.Update(context.Background(), func(g *graph.FeatureGraph) error {
+		g.Features["query-rag"] = &graph.FeatureNode{ID: "query-rag", Name: "Query RAG", Description: "Retrieve context", Files: []string{"query_rag.go"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	activities := map[string]string{}
+	for _, slug := range []string{"query-rag", "generate-response", "sign-in", "upload-file", "export-report", "manage-users"} {
+		activities[slug] = "@startuml\nstart\n:Complete " + slug + ";\nstop\n@enduml\n"
+	}
+	if _, err := server.handlers.store.UpdateUML(context.Background(), graph.UMLUpdate{Activities: activities}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, client := connectTestClient(t, server)
+	inspect := callTool(t, ctx, client, "inspect_context", map[string]any{"paths": []string{"query_rag.go"}})
+	if inspect.IsError {
+		t.Fatal(toolText(inspect))
+	}
+	var result InspectResult
+	decodeResult(t, inspect, &result)
+	if len(result.ActivitySlugs) != 6 || len(result.Activities) != 1 || result.Activities["query-rag"] == "" {
+		t.Fatalf("activity matching failed: %#v", result)
+	}
+	inspect = callTool(t, ctx, client, "inspect_context", map[string]any{"keywords": []string{"export report"}})
+	if inspect.IsError {
+		t.Fatal(toolText(inspect))
+	}
+	result = InspectResult{}
+	decodeResult(t, inspect, &result)
+	if len(result.Activities) != 1 || result.Activities["export-report"] == "" {
+		t.Fatalf("keyword matching failed: %#v", result.Activities)
 	}
 }
 
@@ -201,7 +252,7 @@ func assertToolSchema(t *testing.T, tools []*sdkmcp.Tool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, term := range []string{"use_case_puml", "activity_puml", "class_puml", "English", "@startuml"} {
+	for _, term := range []string{"use_case_puml", "activities", "delete_activities", "class_puml", "English", "@startuml"} {
 		if !strings.Contains(string(umlSchema), term) {
 			t.Fatalf("UML input schema lacks %q: %s", term, umlSchema)
 		}

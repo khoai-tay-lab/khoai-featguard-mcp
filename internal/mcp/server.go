@@ -70,7 +70,7 @@ func (s *Server) RunStdio(ctx context.Context) error {
 func (s *Server) registerTools() {
 	sdkmcp.AddTool(s.sdkServer, &sdkmcp.Tool{
 		Name:        "inspect_context",
-		Description: "MUST call BEFORE editing any repository files. Load the feature graph, direct owners, one or two hops of dependencies and dependents, strict invariants, and the full Use Case, Activity, and Class PlantUML diagrams from .featguard/. The first call captures the session baseline. Read all diagrams before editing. If the graph is empty or diagrams are starter placeholders, scan the repository, register initial features with upsert_feature, and replace placeholders with upsert_uml.",
+		Description: "MUST call BEFORE editing any repository files. Load the feature graph, direct owners, one or two hops of dependencies and dependents, strict invariants, the full system-wide Use Case and Class diagrams, all activity slugs, and relevant per-use-case Activity diagram contents. If more than five activities exist, pass keywords to select relevant workflows. Read returned diagrams before editing. Replace starter placeholders and create missing per-use-case activities with upsert_uml.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input InspectRequest) (*sdkmcp.CallToolResult, InspectResult, error) {
 		result, err := s.handlers.InspectContext(ctx, input)
 		return nil, result, err
@@ -86,7 +86,7 @@ func (s *Server) registerTools() {
 
 	sdkmcp.AddTool(s.sdkServer, &sdkmcp.Tool{
 		Name:        "upsert_uml",
-		Description: "Call AFTER inspect_context to replace one or more living diagrams in .featguard/. Supply complete PlantUML text with @startuml and @enduml boundaries. ALWAYS write all diagram labels, actors, classes, methods, and annotations in English regardless of the user's prompt language. Update Use Case diagrams when features or interactions change, Activity diagrams when workflows change, and Class diagrams when architecture changes. Omitted fields remain unchanged; replace starter placeholders when bootstrapping.",
+		Description: "MUST call AFTER the last upsert_feature in every coding session, before finalize_check. Verify which living diagrams need changes and supply complete English PlantUML with @startuml and @enduml boundaries. Use use_case_puml for system-wide use cases, class_puml for classes/structs, activities for per-use-case workflows keyed by safe kebab-case slugs, and delete_activities for obsolete workflows. ALWAYS write labels, actors, classes, methods, and annotations in English. Omitted diagrams stay unchanged; replace starter placeholders when bootstrapping.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input UpsertUMLRequest) (*sdkmcp.CallToolResult, UpsertUMLResult, error) {
 		result, err := s.handlers.UpsertUML(ctx, input)
 		return nil, result, err
@@ -94,7 +94,7 @@ func (s *Server) registerTools() {
 
 	sdkmcp.AddTool(s.sdkServer, &sdkmcp.Tool{
 		Name:        "finalize_check",
-		Description: "MUST call AFTER editing files, calling upsert_feature for every changed feature, and updating affected living diagrams with upsert_uml. Compare staged, unstaged, renamed, deleted, and untracked Git paths against the updated feature graph. If this tool reports drift, fix the listed feature files or graph nodes with upsert_feature and call finalize_check again.",
+		Description: "MUST call AFTER editing files, upsert_feature for every changed feature, and upsert_uml after the last feature upsert. Compare staged, unstaged, renamed, deleted, and untracked Git paths against the graph. Session checks require UML synchronization; new features or core workflow changes should update the Use Case, Class, or per-use-case Activity diagrams as appropriate. If drift or UML synchronization is reported, fix it and retry finalize_check.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ FinalizeRequest) (*sdkmcp.CallToolResult, FinalizeResult, error) {
 		result, err := s.handlers.FinalizeCheck(ctx)
 		return nil, result, err
